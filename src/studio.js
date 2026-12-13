@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {areaShadow,leafShadow,stitchOcclusion} from './light.js';
+import {areaShadow,leafShadow,stitchOcclusion,studioLight,tableLight,paperLight,inkRoughness,edgeLight} from './light.js';
 import {makeBook,makeBinding} from './book.js';
 export const looks=[
  {name:'Луч',base:0x44444a,key:0xffeed8,loc:[-3.9,1.39,3.91],power:2.12,sky:0xdbebff,fill:1.06,edge:0x8bb5ff,rim:.80,bg:0x10141d,yaw:.37,tilt:.63},
@@ -25,6 +25,7 @@ export function studio(el,model,invalidate=()=>{}){
  key.shadow.bias=-.000043;key.shadow.normalBias=.00175;
  const softShadow=areaShadow(innerWidth<760);
  const stitchMap={value:stitchOcclusion(model)},trace={value:Array.from({length:21},()=>new T.Vector2())};
+ const pileHeight={value:new T.Vector2(.14,.14)};
  const paperThickness={value:.38},turnPhase={value:0};
  renderer.shadowMap.autoUpdate=false;
  renderer.shadowMap.needsUpdate=true;
@@ -86,34 +87,31 @@ export function studio(el,model,invalidate=()=>{}){
   const cloth=obj.name==='Полотно';
   const cap=obj.name==='Титул • обложка'||obj.name==='Печать';
   const moving=obj.name.includes('Перелистывание');
+  const edges=obj.name==='Срез листов';
+  const slips=obj.name==='Свободный край';
   const seam=obj.name==='Сгибы'||obj.name==='Край';
   const receiving=paper&&!moving;
   if(yarn)mat.roughness=.89;
   if(paper)mat.roughness=.77;
-  if(paper||cap){mat.bumpMap=paperBump;mat.bumpScale=.0012}
-  const target=ground?'ground':yarn?'cotton':cloth?'case':paper?(hasBack?(moving?'turn':'leaf'):'under'):cap?'cover':seam?'fold':'board';
+  if(paper||cap){mat.bumpMap=paperBump;mat.bumpScale=cap?.146:.108}
+  const target=ground?'ground':yarn?'cotton':cloth?'case':paper?(hasBack?(moving?'turn':'leaf'):'under'):cap?'cover':seam?'fold':edges?'edges':slips?'slip':'board';
   mat.customProgramCacheKey=()=>target;
   if(hasBack)mat.userData.show={value:0};
   mat.onBeforeCompile=sh=>{
    if(ground||receiving)sh.fragmentShader=sh.fragmentShader.replace('#include <shadowmap_pars_fragment>',softShadow);
-   Object.assign(sh.uniforms,{stitchMap,paperTrace:trace,opacityPaper:paperThickness,turnPhase,floorTex:surf,lightTex:flux,surfaceTex:{value:(ground||cloth)?fibre.linen:fibre.pulp}, flax:flaxAmount,flatRef:ref,layerRise:lift,caseMode:binding,raySlope:sun,brightness:gain,outerColor:backdrop,turnLight:travel});
+   Object.assign(sh.uniforms,{pileHeight,stitchMap,paperTrace:trace,opacityPaper:paperThickness,turnPhase,floorTex:surf,lightTex:flux,surfaceTex:{value:(ground||cloth)?fibre.linen:fibre.pulp}, flax:flaxAmount,flatRef:ref,layerRise:lift,caseMode:binding,raySlope:sun,brightness:gain,outerColor:backdrop,turnLight:travel});
    if(hasBack){sh.uniforms.reversePrint=mat.userData.back;sh.uniforms.reverseAmount=mat.userData.show}
    sh.vertexShader='varying vec3 worldSheet;\n'+sh.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nworldSheet=(modelMatrix*vec4(transformed,1.)).xyz;');
    sh.fragmentShader=[
-    'uniform sampler2D floorTex,lightTex,surfaceTex; uniform float flax;',
-    'uniform vec3 flatRef,outerColor;',
-    'uniform sampler2D stitchMap;uniform float opacityPaper,turnPhase;',
+    studioLight,
     receiving?leafShadow:'',
-    'uniform vec2 raySlope;',
-    'uniform float layerRise,caseMode,brightness,turnLight;',
-    'varying vec3 worldSheet;',
-    hasBack?'uniform sampler2D reversePrint; uniform float reverseAmount;':'',
-    'float fineFibre(vec2 uv){vec3 h=fract(uv.xyx*vec3(.1031,.1030,.0973));h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);}'
+    hasBack?'uniform sampler2D reversePrint; uniform float reverseAmount;':''
    ].join('\n')+'\n'+sh.fragmentShader;
+   if(paper||cap)sh.fragmentShader=sh.fragmentShader.replace('#include <roughnessmap_fragment>',inkRoughness);
    if(hasBack)sh.fragmentShader=sh.fragmentShader.replace('#include <map_fragment>',[
      '#include <map_fragment>',
      '#ifdef USE_MAP',
-     'vec3 verso=texture2D(reversePrint,vec2(1.-vMapUv.x,vMapUv.y)).rgb;',
+     'vec3 verso=texture2D(reversePrint,vec2(1.-vMapUv.x,vMapUv.y),1.65).rgb;',
      'float versoDensity=1.-dot(verso,vec3(.2126,.7152,.0722));',
      'diffuseColor.rgb*=mix(vec3(1.),vec3(.08)+.92*verso,reverseAmount*(.76+.24*versoDensity));',
      '#endif'
@@ -122,46 +120,44 @@ export function studio(el,model,invalidate=()=>{}){
     'vec2 coord=worldSheet.xy;',
     'vec3 regular=clamp(outgoingLight / max(flatRef,vec3(.05)),vec3(0.),vec3(3.));',
     'float tooth=fineFibre(floor(coord*vec2(2400.,3500.)))-.5;',
-    ...(ground?[
-     'vec2 pageBounds=mix(vec2(2.008-.219*layerRise,1.43),vec2(.99,1.42),caseMode);',
-     'vec2 b=abs(coord-vec2(.015*caseMode,0.))-pageBounds;',
-     'float gap=length(max(b,vec2(0.)));',
-     'float liftAtPoint=layerRise*smoothstep(.02,1.92,abs(coord.x));',
-     'float occ=.56*exp(-gap*82.-liftAtPoint*9.)+.24*exp(-gap*15.-liftAtPoint*2.6)+.13*exp(-gap*3.65-liftAtPoint*1.25);',
-     'vec2 uvSet=coord/10.6+.5;',
-     'vec3 stone=texture2D(floorTex,clamp(uvSet,.001,.999)).rgb;',
-     'float border=smoothstep(.31,.52,max(abs(uvSet.x-.5),abs(uvSet.y-.5)));',
-     'stone=mix(stone,outerColor,border);',
-     'outgoingLight=regular*stone*(1.-occ)*(1.17+tooth*.046)*brightness*(1.+flax*.91*(texture2D(surfaceTex,coord*1.13).r-.53));'
-    ]:[
+    ...(ground?[tableLight]:[
      'vec2 projection=coord-(worldSheet.z-.123)*raySlope;',
      'vec3 incoming=texture2D(lightTex,clamp(projection/7.6+.5,.002,.998)).rgb;',
-     'outgoingLight=regular*mix(incoming,vec3(.84),.052)*brightness;',
-     ...(paper||cap?[
-      'float edgeBand=smoothstep(.001,.008,fwidth(coord.x));',
-     'vec3 nWorld=normalize(inverseTransformDirection(normal,viewMatrix));',
-     'vec3 vWorld=normalize(cameraPosition-worldSheet);',
-     'vec3 lamp=normalize(vec3(raySlope,1.));',
-     'float fibreSheen=pow(1.-clamp(dot(nWorld,vWorld),0.,1.),4.);',
-     'float grazing=pow(max(0.,dot(reflect(-vWorld,nWorld),lamp)),22.);',
-     'float ink=1.-clamp(dot(diffuseColor.rgb,vec3(.2126,.7152,.0722)),0.,1.);',
-     'float keyLevel=smoothstep(.05,.67,dot(regular,vec3(.23,.65,.12))+.22*ink);',
-     'outgoingLight+=incoming*brightness*(.011+.024*ink)*grazing*keyLevel+incoming*.032*fibreSheen;',
-     'float gutter=exp(-abs(worldSheet.x)*11.5)*(1.-caseMode);',
-     'outgoingLight*=vec3(1.)-gutter*vec3(.18,.218,.247);',
-     'outgoingLight+=vec3(.025,.018,.009)*gutter*diffuseColor.rgb*brightness;',
-      '#ifdef USE_BUMPMAP',
-      'float micro=texture2D(surfaceTex,vBumpMapUv).r-.55;',
-      'outgoingLight*=1.+(micro*.31+tooth*.021)*(1.-.24*edgeBand);',
-      '#endif',
-      moving?'float glow=max(0.,-dot(nWorld,lamp));outgoingLight+=turnLight*(.042+opacityPaper*(.12+.51*glow))*diffuseColor.rgb*incoming*vec3(1.,.962,.899)*brightness;':'',
-      receiving?'if(turnPhase>0.){float ao=sheetOcclusion(worldSheet)*smoothstep(.0,.22,turnLight);outgoingLight*=vec3(1.)-ao*vec3(.36,.385,.42);}':''
+     'incoming=mix(incoming,vec3(.85),.053)*daylight(projection);',
+     'outgoingLight=regular*incoming*brightness;',
+     ...(paper||cap?[paperLight,
+      moving?`
+        float glow=max(0.,-dot(nWorld,lamp));
+        float wrap=1.-smoothstep(.0,1.28,worldSheet.z);
+        vec3 scatter=vec3(1.,.929,.82)*(.05+.085*wrap+.49*glow);
+        outgoingLight+=turnLight*diffuseColor.rgb*incoming*brightness*(.048+opacityPaper*scatter);
+      `:'',
+      receiving?`
+        if(turnPhase>0.){
+          vec2 occ=sheetOcclusion(worldSheet)*smoothstep(.0,.235,turnLight);
+          outgoingLight*=1.-occ.x*vec3(.37,.399,.43)-occ.y*vec3(.218,.241,.26);
+          outgoingLight+=diffuseColor.rgb*incoming*occ.y*opacityPaper*vec3(.094,.068,.05);
+        }
+      `:''
      ]:[]),
-     ...(!cloth&&!yarn&&!paper&&!cap?['vec2 sideUV=vec2(worldSheet.x+worldSheet.y,worldSheet.z);outgoingLight*=.727+.50*texture2D(surfaceTex,sideUV*1.4).r;']:[]),
+     ...(!cloth&&!yarn&&!paper&&!cap?[edgeLight]:[]),
+     ...(edges?[`
+       // Groups of folded signatures give a varying cut, brighter along
+       // the projecting edges and occluded near the endpaper.
+       float seamPitch=vMapUv.y*64.;
+       float rows=1.-smoothstep(.45,1.2,fwidth(seamPitch));
+       float valleys=pow(.5+.5*cos(seamPitch*6.283185),4.);
+       float section=.5+.5*cos(.78539816*seamPitch);
+       float foot=exp(-abs(worldSheet.z-.034-.47*layerRise*abs(coord.x))*63.);
+       outgoingLight*=1.22-.24*valleys*rows-.1*section-.26*foot;
+       outgoingLight+=incoming*vec3(.055,.048,.034)*(1.-foot)*brightness;
+     `]:[]),
+     ...(slips?['outgoingLight*=vec3(.78,.75,.71);']:[]),
      ...(seam?['float stitchAO=texture2D(stitchMap,vec2(worldSheet.y/2.8+.5,worldSheet.z/.18)).r;outgoingLight*=mix(1.,stitchAO,caseMode*(1.-smoothstep(-.997,-.966,worldSheet.x)));']:[]),
      ...(yarn?['float pile=pow(1.-abs(dot(normal,normalize(vViewPosition))),2.);outgoingLight=outgoingLight*vec3(1.18,.88,.79)*(1.+.21*tooth)+vec3(.15,.032,.014)*pile*brightness;']:[]),
      ...(cloth?['float weave=texture2D(surfaceTex,(worldSheet.xy+worldSheet.zz)*1.6).r;outgoingLight*=.62+.87*weave;']:[])
     ]),
+    'outgoingLight=shoulder(outgoingLight);',
     '#include <opaque_fragment>'
    ].join('\n'))
   }
@@ -179,7 +175,7 @@ export function studio(el,model,invalidate=()=>{}){
    camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
   },
   update(o){
-   book.update(o);cut.cover(o.cover);lift.value=o.binding?0:o.open;
+   book.update(o);book.sampleBlock(pileHeight.value);cut.cover(o.cover);lift.value=o.binding?0:o.open;
    renderer.shadowMap.needsUpdate=true;
    paperThickness.value=o.translucency??.38;
    turnPhase.value=o.turn==null?0:1;
@@ -187,7 +183,7 @@ export function studio(el,model,invalidate=()=>{}){
    travel.value=o.turn==null?0:Math.sin(Math.PI*o.turn);
    for(const obj of book.group.children){
     const m=obj.material?.userData;
-    if(m?.show)m.show.value=m.back.value ? paperThickness.value*(obj.name.includes('Перелистывание')?.094+.32*travel.value:.089) : 0
+    if(m?.show)m.show.value=m.back.value ? paperThickness.value*(obj.name.includes('Перелистывание')?.086+.31*travel.value:.083) : 0
    }
   },
   light(i,exposure){
@@ -196,7 +192,7 @@ export function studio(el,model,invalidate=()=>{}){
    const mat=floor.material;
    mat.bumpMap=i===1?fibre.linen:grain;
    if(i===1)mat.bumpMap.repeat.set(124.3,124.3);
-   mat.bumpScale=i===1?.0042:.0035;
+   mat.bumpScale=i===1?.09:.047;
    mat.needsUpdate=true;
    surf.value=maps[i].surface;flux.value=maps[i].flux;
    sun.value.set(s.loc[0]/s.loc[2],s.loc[1]/s.loc[2]);
@@ -212,8 +208,23 @@ export function studio(el,model,invalidate=()=>{}){
    floor.material.color.set(0xffffff);
    scene.background=new T.Color(s.bg);
   },
-  hit(x,y){
-   ray.setFromCamera(new T.Vector2(2*x/innerWidth-1,1-2*y/innerHeight),camera);return book.hit(ray)
+  hit(x,y,cover=false,pad=0){
+   const pick=(sx,sy)=>{
+    ray.setFromCamera(new T.Vector2(2*sx/innerWidth-1,1-2*sy/innerHeight),camera);
+    return cover?cut.hit(ray):book.hit(ray)
+   };
+   // The sewn seam and the strip of board outside the paper should not
+   // leak a page drag into the background orbit. Retry only on press.
+   let h=pick(x,y);
+   if(!h&&pad)h=pick(x+pad,y)||pick(x-pad,y)||pick(x,y+pad)||pick(x,y-pad);
+   if(!h)return null;
+   // Project the print's horizontal axis at the actual grip height. This
+   // includes perspective, zoom, camera roll and the offset of the viewport.
+   const a=new T.Vector3(-1.97,h.point.y,h.point.z).project(camera);
+   const b=new T.Vector3(1.97,h.point.y,h.point.z).project(camera);
+   const dx=(b.x-a.x)*innerWidth*.5,dy=(a.y-b.y)*innerHeight*.5;
+   const span=Math.hypot(dx,dy);
+   return {...h,axis:span>1?{x:dx/span,y:dy/span,span}:{x:1,y:0,span:innerWidth}}
   },
   render(o){
    const {yaw,tilt,zoom,panX,panY,orbit,open,spine,view}=o;
@@ -226,9 +237,9 @@ export function studio(el,model,invalidate=()=>{}){
    const size=spine?T.MathUtils.lerp(baseHeight,Math.max(.76/fill,1.34/camera.aspect),focus):Math.max((orbit?4.85:3.71)/fill,(orbit?5.45:4.69)/camera.aspect);
    const d=size/(2*Math.tan(camera.fov*Math.PI/360));
    const a=Math.sin(yaw),b=Math.cos(yaw),c=Math.cos(tilt),s=Math.sin(tilt);
-   const target=spine?new T.Vector3(-.061-.931*focus,-.048-.487*focus,.087):new T.Vector3(0,-.061+.123*travel.value,.12+.47*open+.405*travel.value);
-   // Keep the lifted corner in the frame without changing the user's zoom.
-   const dist=d*(1.+(spine?0:travel.value*(.054+.057*s)));
+   const target=spine?new T.Vector3(-.061-.931*focus,-.048-.487*focus,.087):new T.Vector3(0,-.061,.12+.47*open);
+   // A turn moves the sheet, never the camera in the studio.
+   const dist=d;
    camera.up.set(-a*c,b*c,s);
    camera.position.set(a*s*dist,-b*s*dist,c*dist).add(target);
    camera.lookAt(target);

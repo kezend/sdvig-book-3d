@@ -172,7 +172,7 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 @media(max-width:860px){#snap{bottom:115px}#snap h2,#snap p{display:none}}
 @media(max-height:560px){#snap{left:12px;bottom:54px}#snap h2,#snap p{display:none}#startMovie{margin:0;font-size:13px}}
 </style>
-<link rel="stylesheet" href="viewer/navigation.css?v=5.1">
+<link rel="stylesheet" href="viewer/navigation.css?v=6.0">
 </head>
 <body data-mode="studio">
 <div id="scene">
@@ -216,7 +216,9 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <div id="progress"><input id="scrub" aria-label="Выбрать страницу" type="range" min="1" max="125" value="114">
 <div id="nav" class="pill"><button id="gallerybtn" class="ico" data-i="grid" title="Флэтплан · G"></button><div class="sep"></div><button id="prev" class="ico" data-i="left" title="Назад"></button><button id="number" title="Перейти к странице">114 – 115</button><button id="next" class="ico" data-i="right" title="Дальше"></button><div class="sep"></div><button id="play" class="ico" title="Автопоказ" data-i="play"></button></div>
 </div>
-<div id="control" class="tools pill"><button id="minus" class="ico" title="Отдалить" data-i="minus"></button><button id="zoom" title="Вернуть исходный вид">100%</button><button id="plus" class="ico" title="Приблизить" data-i="plus"></button><div class="sep"></div><button class="ico" id="gear" data-i="sliders" title="Книга и свет"></button><button class="ico" id="hide" data-i="eye" title="Скрыть интерфейс · H"></button></div>
+<div id="control" class="tools pill">
+<button id="topView" data-i="overhead" title="Вид сверху · T" aria-pressed="false"><span>Сверху</span></button>
+<button id="rotateView" class="ico" data-i="orbit" title="Вращать за книгу" aria-pressed="false"></button><button id="minus" class="ico" title="Отдалить" data-i="minus"></button><button id="zoom" title="Вернуть исходный вид">100%</button><button id="plus" class="ico" title="Приблизить" data-i="plus"></button><div class="sep"></div><button class="ico" id="gear" data-i="sliders" title="Книга и свет"></button><button class="ico" id="hide" data-i="eye" title="Скрыть интерфейс · H"></button></div>
 </footer>
 <div id="panels">
 <section id="tweak" class="panel glass" hidden>
@@ -230,7 +232,7 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <hr><div class="row"><h3>Загнуть уголок</h3><button id="unfold">Разогнуть</button></div>
 <div class="tray" id="corners"><button data-corner="LT">↖</button><button data-corner="RT">↗</button><button data-corner="LB">↙</button><button data-corner="RB" class="on">↘</button></div>
 <label>Сгиб<output></output></label><input aria-label="Сгиб" id="fold" type="range" value="0">
-<p>Уголок можно потянуть к центру листа. Сгиб останется на этой странице.</p><hr>
+<p>Потяни уголок по диагонали к центру. Движение вбок перелистнёт страницу.</p><hr>
 </div>
 <div class="row"><h3>Автопоказ</h3><span id="seconds">8 с</span></div><input id="interval" type="range" min="3" max="30" value="8" aria-label="Время на разворот">
 <div class="tray" id="layout"><button data-view="pair">Разворот</button><button data-view="one">По странице</button></div>
@@ -246,7 +248,7 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 </section>
 <section id="help" class="panel glass" hidden>
 <div class="row"><h2>Как смотреть</h2><button class="ico close" data-i="x" title="Закрыть"></button></div>
-<dl><dt>Листать</dt><dd>Края листа или ← →</dd><dt>Повернуть</dt><dd>Тяни за середину</dd><dt>Загнуть угол</dt><dd>Тяни за уголок</dd><dt>Приблизить</dt><dd>Колесо или двойной клик</dd><dt>Сдвинуть</dt><dd>Shift и перетаскивание</dd><dt>Сбросить вид</dt><dd>0</dd><dt>Флэтплан</dt><dd>G</dd><dt>Сменить свет</dt><dd>1 — 4</dd><dt>Автопоказ</dt><dd>Пробел</dd><dt>Скрыть меню</dt><dd>H</dd></dl>
+<dl><dt>Листать</dt><dd>Свайп по листу или ← →</dd><dt>Повернуть</dt><dd>Тяни за фон или зажми Alt</dd><dt>Загнуть угол</dt><dd>Потяни по диагонали</dd><dt>Сверху</dt><dd>T в студии</dd><dt>Приблизить</dt><dd>Колесо или двойной клик</dd><dt>Сдвинуть</dt><dd>Shift и перетаскивание</dd><dt>Сбросить вид</dt><dd>0</dd><dt>Флэтплан</dt><dd>G</dd><dt>Сменить свет</dt><dd>1 — 4</dd><dt>Автопоказ</dt><dd>Пробел</dd><dt>Скрыть меню</dt><dd>H</dd></dl>
 <p>Во флэтплане нажми на миниатюру, чтобы читать разворот, или на номер под ней, чтобы открыть одну страницу. Кнопка с цепочкой копирует ссылку на текущий вид.</p><p>«Полёт» плавно обходит книгу по кругу. В «Кадрах» собраны оба разворота, момент перелистывания, обложка и шов. Стрелки переключают кадры. В «Переплёте» выбери «Шов» для крупного плана.</p>
 <button class="solid white" id="sourcebtn">Выбрать PDF</button>
 </section>
@@ -283,6 +285,6 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <script id="photos" type="application/json">["art/still-0.jpg", "art/still-1.jpg", "art/still-2.jpg", "art/still-3.jpg", "art/still-4.jpg", "art/still-5.jpg", "art/still-6.jpg"]</script>
 
 <script defer src="viewer/hands.js"></script>
-<script defer src="viewer/space.js?v=5.1"></script>
+<script defer src="viewer/space.js?v=6.0"></script>
 
 </body></html>

@@ -118,7 +118,7 @@ function assemble(model,id,parent){
 export function makeBinding(model){
   const group=new T.Group();group.name='Открытый корешок';
   const {title}=assemble(model,'closed',group);
-  return {group,cover:map=>bindMap(title,map)}
+  return {group,cover:map=>bindMap(title,map),hit:ray=>ray.intersectObject(title,false)[0]}
 }
 
 export function makeBook(model) {
@@ -126,11 +126,9 @@ export function makeBook(model) {
   const {N,M,left:L,right:R,split}=model, K=(M+1)*(N+1);
   const {boards}=assemble(model,'bindings',group);
   const base=model.base,pulp=model.pulp;
-  const paperNoise=noiseTexture(128,128,(x,y,r)=>110+47*r()+10*sin(1.4*x+.32*y)+4*cos(14*y+r()));
-  paperNoise.repeat.set(10,14);
   function paper(side) {
     return new T.MeshStandardMaterial({color:white,roughness:.84,side,
-      shadowSide:T.DoubleSide,vertexColors:true,bumpMap:paperNoise,bumpScale:.00081});
+      shadowSide:T.DoubleSide,vertexColors:true});
   }
 
   // Local u runs from sewn edge to fore-edge on both sides. Images on the verso
@@ -143,7 +141,7 @@ export function makeBook(model) {
       const u=(k%(N+1))/N, v=Math.floor(k/(N+1))/M;
       uv[2*k]=(s<0?1-u:u);uvBack[2*k]=1-uv[2*k];
       uv[2*k+1]=uvBack[2*k+1]=v;
-      const c=1-.29*exp(-52*u)-.075*exp(-12*u)-.024*Math.pow(u,15);
+      const c=1-.32*exp(-60*u)-.045*exp(-15*u)-.018*Math.pow(u,15);
       rgb[3*k]=rgb[3*k+1]=rgb[3*k+2]=c;
     }
     geo.setAttribute('color',new T.BufferAttribute(rgb,3));
@@ -187,7 +185,8 @@ export function makeBook(model) {
     const rgb=new Float32Array(p.length);
     for(let j=0;j<=layers;j++)for(let i=0;i<row;i++){
       const k=j*row+i;uv[2*k]=i/(row-1)*7;uv[2*k+1]=j/(3*64);
-      const a=[.65,1,.94][j%3]*(.97+.03*cos(1.32*Math.floor(j/3)));
+      const leaf=Math.floor(j/3);
+      const a=[.54,1,.92][j%3]*(.96+.04*cos(1.32*leaf))*(leaf%8===0&&j%3===0?.79:1);
       rgb[3*k]=a;rgb[3*k+1]=a*.989;rgb[3*k+2]=a*.953;
       if(j<layers&&i<row-1){
         if(s>0)ids.push(k,k+1,k+1+row,k,k+1+row,k+row);
@@ -196,7 +195,7 @@ export function makeBook(model) {
     }
     const g=geometry(p,ids);g.setAttribute('uv',new T.BufferAttribute(uv,2));
     g.setAttribute('color',new T.BufferAttribute(rgb,3));
-    const mat=new T.MeshStandardMaterial({map:stripe,color:0xfffbee,roughness:.86,vertexColors:true,side:T.DoubleSide});
+    const mat=new T.MeshStandardMaterial({map:stripe,color:0xfff9ed,roughness:.86,vertexColors:true,side:T.DoubleSide});
     mesh(group,'Срез листов',g,mat);
     return {g,s};
   }
@@ -228,6 +227,39 @@ export function makeBook(model) {
   // Adjust the Blender profile for the growing and shrinking piles. A small
   // fixed base remains at the sewn edge even on the first and last spread.
   const zR=new Float32Array(K),zL=new Float32Array(K);
+  const airR=new Float32Array(K),airL=new Float32Array(K);
+  // Two separate sheets below each print. Only the free edges are revealed.
+  // Their rise decays into the pile, leaving a real air gap at the corners.
+  const slips=edges.flatMap(({s})=>[0,.47].map(lift=>{
+    const src=s<0?L:R,g=geometry(src.p,src.i);
+    const mat=new T.MeshStandardMaterial({color:lift?0xfff9ec:0xf5efdf,roughness:.87,side:T.DoubleSide});
+    const slip=mesh(group,'Свободный край',g,mat);
+    return {g,s,lift,slip}
+  }));
+  function floatSheet({g,s,lift,slip}){
+    const z=s>0?zR:zL,air=s>0?airR:airL;
+    const stack=s<0?f:1-f;
+    slip.visible=stack>.024&&bend>0;
+    if(!slip.visible)return;
+    const p=g.attributes.position.array;
+    for(let k=0;k<K;k++){
+      const u=(k%(N+1))/N,x=R.p[k*3],y=R.p[k*3+1];
+      const free=air[k],extend=free*(lift?.11:.23);
+      const dx=extend*u;
+      p[k*3]=s*(x+dx)*C;
+      p[k*3+1]=y*(1+extend*.33);
+      p[k*3+2]=z[k]+S*(x+dx)-.0036-(1-lift)*free;
+    }
+    changed(g,N+1,M+1,s)
+  }
+  function edgeRise(u,y,s){
+    const v=y/1.4,tip=(1-s*v)*.5;
+    const phase=2.3*s+f*7;
+    const curl=.019*u**4*(.7+.3*sin(4*y+phase))+
+      (.053*tip**5+.026*(1-tip)**6)*u**3+.011*v**8*(1-exp(-4*u));
+    const amount=min(1,(s>0?1-f:f)*18)*min(1,bend*3.9)*(1+.34*bend);
+    return curl*amount
+  }
   function heights() {
     const last=N+1;
     for(let i=0;i<=N;i++) {
@@ -239,30 +271,32 @@ export function makeBook(model) {
         // A slight cross-grain wave is pinned to the binding, never to the camera.
         const y=R.p[k*3+1],phase=PI*f*10,relief=(.65*bend+.23*Math.abs(f-split))*u*u;
         const wave=relief*(.017*sin(5.4*y+2*u+phase)+.007*cos(11*y-u*3)+.003*sin(17*y+phase));
-        zR[k]=base+max(.003,(R.p[k*3+2]-base-d+rise+wave)*hinge);
-        zL[k]=base+max(.003,(L.p[k*3+2]-base+d+rise-.86*wave)*hinge);
+        airR[k]=edgeRise(u,y,1);airL[k]=edgeRise(u,y,-1);
+        zR[k]=base+max(.003,(R.p[k*3+2]-base-d+rise+wave+airR[k])*hinge);
+        zL[k]=base+max(.003,(L.p[k*3+2]-base+d+rise-.86*wave+airL[k])*hinge);
       }
     }
   }
   function edgeShape({g,s}) {
-    const p=g.attributes.position.array,z=s<0?zL:zR;
+    const p=g.attributes.position.array,z=s<0?zL:zR,air=s<0?airL:airR;
     const stack=s<0?f:1-f, count=3*max(1,Math.round(stack*63));
     g.setDrawRange(0,6*(row-1)*count);
     for(let j=0;j<=count;j++){
       const leaf=Math.floor(j/3),step=j%3;
       const t=(leaf+[0,.19,.82][step])/(count/3);
       const loosen=(1-t)*(.008+.014*stack);
-      const section=.0025*sin(leaf*.77)+.0014*cos(leaf*2.71)+.0018*sin(t*11);
+      const section=.0032*sin(leaf*.77)+.0018*cos(leaf*2.71)+.0023*sin(t*11)+.00068*(leaf%8-3.5);
       const bevel=j===count?0:(step===0?-.00087:.00042);
       const ox=.116*(1-t),grain=section*(1-t*t*t*t);
       for(let i=0;i<row;i++){
         const k=path[i],idx=3*(j*row+i),x=R.p[k*3],y=R.p[k*3+1];
         const u=(k%(N+1))/N;
-        const dx=ox*exp(-8*u)+u*(loosen+grain+bevel);
+        const spread=t*air[k]*.23;
+        const dx=ox*exp(-8*u)+u*(loosen+grain+bevel+spread);
         p[idx]=s*(x+dx)*C;
-        p[idx+1]=y*(1+.58*bevel+.0005*(1-t)+.53*grain+.00046*sin(leaf*1.2+3*x)*(1-t));
+        p[idx+1]=y*(1+spread*.33+.58*bevel+.0005*(1-t)+.53*grain+.00046*sin(leaf*1.2+3*x)*(1-t));
         const loose=min(.55*(z[k]-base),.004*(1-exp(-4*x))+.014*u**4);
-        p[idx+2]=base+S*(x+dx)+t*(z[k]-base)+(t**5-t)*loose;
+        p[idx+2]=base+S*(x+dx)+t*(z[k]-base-air[k]-.0036*min(1,air[k]*1000))+(t**5-t)*loose;
       }
     }
     changed(g,row,count+1,s);
@@ -359,7 +393,7 @@ export function makeBook(model) {
         obj.rotation.y=-side*angle;
         obj.position.set(side*base*S,0,base*(1-C));
       }
-      heights(); edges.forEach(edgeShape);
+      heights(); edges.forEach(edgeShape);slips.forEach(floatSheet);
     }
     for(const [page,under,fold,upper,was,wasUpper,face,back,below,t] of [
       [left,underL,fl,!!o.upperL,prev.l,prev.ul,o.left,o.leftBack,o.leftUnder,1],
@@ -398,5 +432,9 @@ export function makeBook(model) {
       out[7*j+i].set(p[k],p[k+2]);
     }
   }
-  return {group,update,hit,sampleLeaf};
+  function sampleBlock(out){
+    const middle=Math.round(M/2)*(N+1)+N;
+    out.set(zL[middle]-airL[middle],zR[middle]-airR[middle]);
+  }
+  return {group,update,hit,sampleLeaf,sampleBlock};
 }

@@ -8,7 +8,7 @@ export function areaShadow(compact){
  const start=block.indexOf('#if defined( SHADOWMAP_TYPE_PCF )');
  const end=block.indexOf('#elif defined( SHADOWMAP_TYPE_PCF_SOFT )',start);
  if(start<0||end<0)return block;
- const taps=compact?12:22;
+ const taps=compact?14:26;
  return block.slice(0,start)+`#if defined( SHADOWMAP_TYPE_PCF )
   vec2 uv=shadowCoord.xy,texel=1./shadowMapSize;
   float z=shadowCoord.z;
@@ -24,7 +24,7 @@ export function areaShadow(compact){
    disk=spin*disk;
   }
   float separation=totalGap/max(1.,blockers);
-  float radius=clamp(.88+shadowRadius*separation*.112*shadowMapSize.x,.88,.019*shadowMapSize.x);
+  float radius=clamp(.92+shadowRadius*separation*.122*shadowMapSize.x,.92,.034*shadowMapSize.x);
   // A fixed, fine rotation avoids concentric bands without temporal shimmer.
   float angle=6.283185*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.0058388))));
   disk=vec2(cos(angle),sin(angle));
@@ -46,17 +46,24 @@ export const leafShadow=`
    vec2 b=paperTrace[i+7];
    return mix(b,y<0.?paperTrace[i]:paperTrace[i+14],min(abs(y)/1.4,1.));
  }
- float sheetOcclusion(vec3 p){
+ // Integrate the changing solid angle of each strip as seen by a point
+ // on the resting sheet. A distant leaf casts a softer, cooler shadow.
+ vec2 sheetOcclusion(vec3 p){
    vec2 from=tracePoint(0,p.y);
-   float minD=10.;
+   float minD=10.,horizon=0.;
+   float lip=1.-smoothstep(1.22,1.63,abs(p.y));
    for(int i=1;i<7;i++){
      vec2 to=tracePoint(i,p.y);
-     vec2 v=to-from, q=p.xz-from;
+     vec2 v=to-from,q=p.xz-from;
      vec2 nearPt=from+v*clamp(dot(q,v)/max(dot(v,v),.000001),0.,1.);
      vec2 sep=p.xz-nearPt;
-     minD=min(minD,dot(sep,sep));from=to;
+     minD=min(minD,dot(sep,sep));
+     vec2 a=from-p.xz,b=to-p.xz;
+     float av=a.x*inversesqrt(.00001+dot(a,a)),bv=b.x*inversesqrt(.00001+dot(b,b));
+     horizon+=abs(av-bv)*.5*smoothstep(.0,.06,max(a.y,b.y))/(1.+.65*abs(a.y+b.y));
+     from=to;
    }
-   return exp(-6.5*sqrt(minD));
+   return vec2(exp(-6.3*sqrt(minD)),min(horizon,1.)*lip);
  }
 `;
 
@@ -74,3 +81,102 @@ export function stitchOcclusion(model){
  }
  const tex=new CanvasTexture(c);tex.anisotropy=4;return tex
 }
+
+// Coordinates and radiance are linear, in the same space as the baked lights.
+// The linen setup has a broad window at camera left and a cool bounce on
+// the shadow side. Project it onto raised surfaces as well as the table.
+export const studioLight=`
+ uniform vec2 pileHeight;
+ uniform float flax,layerRise,caseMode,brightness,turnLight;
+ uniform vec3 flatRef,outerColor;
+ uniform sampler2D floorTex,lightTex,surfaceTex,stitchMap;
+ uniform float opacityPaper,turnPhase;
+ uniform vec2 raySlope;
+ varying vec3 worldSheet;
+ float fineFibre(vec2 uv){
+   vec3 h=fract(uv.xyx*vec3(.1031,.1030,.0973));
+   h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);
+ }
+ vec3 daylight(vec2 xy){
+   float edge=dot(xy,vec2(.802,-.597));
+   float sky=smoothstep(.55,3.18,edge);
+   float reveal=smoothstep(-3.68,-1.15,edge);
+   float sun=1.-smoothstep(.34,1.91,abs(xy.y+.25*xy.x-.18));
+   vec3 gain=mix(vec3(.66,.70,.78),vec3(1.12,1.106,1.08),reveal);
+   gain*=mix(vec3(1.),vec3(.68,.705,.76),sky);
+   return mix(vec3(1.),gain*(.98+.055*sun),flax);
+ }
+ // Compress just the bright shoulder, preserving ink and mid-tone contrast.
+ vec3 shoulder(vec3 c){
+   vec3 excess=max(vec3(0.),c-.76);
+   return min(vec3(.76),c)+.24*excess/(excess+.24);
+ }
+`;
+
+// Near ambient contact, the wide penumbra and the projected height of the
+// paper piles have separate scales. Lifting the boards opens the shadow.
+export const tableLight=`
+ vec2 bounds=mix(vec2(2.011*cos(.47*layerRise),1.43),vec2(.99,1.423),caseMode);
+ vec2 at=coord-vec2(.03*caseMode,0.);
+ vec2 b=abs(at)-bounds;
+ float gap=length(max(b,vec2(0.)));
+ float liftAtPoint=layerRise*smoothstep(.02,1.92,abs(coord.x))*(1.-caseMode);
+ float pile=mix(mix(pileHeight.x,pileHeight.y,smoothstep(-.16,.16,coord.x)),.168,caseMode);
+ float height=pile+liftAtPoint*.78;
+ float contact=.49*exp(-gap*83.-liftAtPoint*11.)+.245*exp(-gap*16.-liftAtPoint*3.);
+ float broad=.175*exp(-gap*3.55-liftAtPoint*1.6);
+ vec2 projectedEdge=abs(at+raySlope*(.84*height))-(bounds-vec2(.039,.025));
+ float penumbra=.038+height*.46;
+ float shade=1.-smoothstep(-penumbra*.5,penumbra,max(projectedEdge.x,projectedEdge.y));
+ vec3 ao=vec3(1.)-vec3(1.,.965,.905)*(contact+broad);
+ ao*=1.-.36*shade*exp(-liftAtPoint*1.4);
+ vec2 uvSet=coord/10.6+.5;
+ vec3 stone=texture2D(floorTex,clamp(uvSet,.001,.999)).rgb;
+ float border=smoothstep(.31,.52,max(abs(uvSet.x-.5),abs(uvSet.y-.5)));
+ stone=mix(stone,outerColor,border);
+ float linen=texture2D(surfaceTex,coord*1.13).r-.53;
+ vec3 table=regular*stone*ao*daylight(coord);
+ float falloff=1.-.17*flax*smoothstep(1.3,4.45,length(at*vec2(.84,1.)));
+ outgoingLight=table*(1.055+tooth*.038)*brightness*(1.+flax*.69*linen)*falloff;
+`;
+
+// Uncoated fibre diffusely scatters a grazing light. Dark ink partially
+// fills the surface and has a narrower, smoother highlight.
+export const inkRoughness=`
+ #include <roughnessmap_fragment>
+ float inkDepth=clamp(1.-dot(diffuseColor.rgb,vec3(.2126,.7152,.0722)),0.,1.);
+ float grain=texture2D(surfaceTex,vBumpMapUv).r-.53;
+ roughnessFactor=clamp(.81-.295*inkDepth+grain*.27,.43,.94);
+`;
+
+export const paperLight=`
+ vec3 nWorld=normalize(inverseTransformDirection(normal,viewMatrix));
+ vec3 vWorld=normalize(cameraPosition-worldSheet);
+ vec3 lamp=normalize(vec3(raySlope,1.));
+ float fibreSheen=pow(1.-clamp(dot(nWorld,vWorld),0.,1.),4.);
+ vec3 reflected=reflect(-vWorld,nWorld);
+ float facing=max(0.,dot(reflected,lamp));
+ float grazing=pow(facing,13.+inkDepth*14.);
+ // Broad rectangular highlight from the softbox, stretched along the fold.
+ vec3 mirror=reflected-normalize(vec3(-.58,.55,1.));
+ float windowLight=exp(-dot(mirror*mirror,vec3(4.1,2.15,3.55)));
+ float keyLevel=smoothstep(.035,.69,dot(regular,vec3(.23,.65,.12))+.20*inkDepth);
+ vec3 gleam=incoming*brightness*(.014+.028*inkDepth)*grazing*keyLevel;
+ gleam+=brightness*(.025+flax*.018)*windowLight*vec3(1.,.966,.88)*(1.-.68*inkDepth);
+ outgoingLight+=gleam+incoming*.046*fibreSheen;
+ float hinge=abs(worldSheet.x);
+ float gutter=exp(-hinge*10.4)*(1.-caseMode);
+ float ridge=exp(-pow(abs(hinge-.155)*7.5,2.))*(1.-caseMode);
+ outgoingLight*=vec3(1.)-gutter*vec3(.238,.286,.326);
+ outgoingLight+=incoming*diffuseColor.rgb*brightness*(vec3(.036,.021,.012)*gutter+.061*ridge*keyLevel);
+ // Registration is in the sheet's UV frame, even when it twists in the air.
+ float speck=fineFibre(floor(vBumpMapUv*vec2(1240.,1420.)))-.5;
+ float detail=1.-smoothstep(.002,.01,fwidth(vBumpMapUv.x));
+ outgoingLight*=1.+grain*(.405-.13*inkDepth)+speck*(.009+.025*detail);
+`;
+
+export const edgeLight=`
+ vec2 sideUV=vec2(worldSheet.x+worldSheet.y,worldSheet.z);
+ float lint=texture2D(surfaceTex,sideUV*1.4).r-.52;
+ outgoingLight*=1.+.47*lint;
+`;

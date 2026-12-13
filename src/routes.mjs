@@ -22,7 +22,7 @@ export function planRows(count,individual=false,split=false){
  }
  return rows;
 }
-export function hashFor({mode,page=1,one=false,look=1,focus='case',individual=false},count=125,split=false){
+export function hashFor({mode,page=1,one=false,look=1,focus='case',individual=false,top=false},count=125,split=false){
  const root='#'+slug[mode];
  if(mode==='plan')return root+(page>1?'/'+page:'')+(individual?'?view=pages':'');
  if(mode==='shot')return root+'/'+(look+1);
@@ -34,7 +34,8 @@ export function hashFor({mode,page=1,one=false,look=1,focus='case',individual=fa
   if(pair.length===1)return page===1?root:root+'/spread/'+page;
   return root+'/'+pair.join('-');
  }
- return root+'/'+page+light;
+ const overhead=mode==='studio'&&top?(light?'&':'?')+'view=top':'';
+ return root+'/'+page+light+overhead;
 }
 export function parseHash(hash,count=125,narrow=false){
  const [path,query='']=hash.replace(/^#\/?/,'').toLowerCase().split('?');
@@ -47,5 +48,5 @@ export function parseHash(hash,count=125,narrow=false){
  const one=mode==='read'?!pair&&(!!value||name==='page'||name==='toc'||name==='contents'||narrow):narrow;
  const look=mode==='shot'?bounded(segment,7,2)-1:bounded(opts.get('light'),4,2)-1;
  const focus=['case','seam','macro','top'].includes(segment)?segment:'case';
- return {mode,page:mode==='shot'||mode==='spine'?Math.min(count,114):page,one,look,focus,individual:opts.get('view')==='pages'};
+ return {mode,top:mode==='studio'&&opts.get('view')==='top',page:mode==='shot'||mode==='spine'?Math.min(count,114):page,one,look,focus,individual:opts.get('view')==='pages'};
 }
