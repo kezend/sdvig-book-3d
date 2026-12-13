@@ -6,12 +6,12 @@
 <meta property="og:title" content="Сдвиг — книга в 3D">
 <meta property="og:type" content="website">
 <meta property="og:description" content="125 страниц о генеративном дизайне. Интерактивная книга с открытым переплётом.">
-<meta property="og:image" content="https://sdvig-book.kezend.chatgpt.site/art/still-0.jpg">
+<meta property="og:image" content="https://kezend.github.io/sdvig-book-3d/art/still-0.jpg">
 <link rel="icon" type="image/svg+xml" href="icon.svg">
-<link rel="preload" as="fetch" href="viewer/book.bin" crossorigin="anonymous">
-<link rel="preload" as="image" href="pages/114.webp">
-<link rel="preload" as="image" href="pages/115.webp">
-<link rel="preload" as="image" href="pages/001.webp">
+
+
+
+
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#131314">
 <style>
@@ -172,6 +172,7 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 @media(max-width:860px){#snap{bottom:115px}#snap h2,#snap p{display:none}}
 @media(max-height:560px){#snap{left:12px;bottom:54px}#snap h2,#snap p{display:none}#startMovie{margin:0;font-size:13px}}
 </style>
+<link rel="stylesheet" href="viewer/navigation.css">
 </head>
 <body data-mode="studio">
 <div id="scene">
@@ -184,15 +185,21 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <header>
 <div id="brand"><svg viewBox="0 0 32 28"><path d="M10 0H32L30 5H8ZM7 7H29L27 12H5ZM4 14H26L24 19H2ZM11 21H23L21 26H9Z"/></svg>Сдвиг<small>Книга в 3D</small></div>
 <nav class="pill" id="modes" aria-label="Режим">
-<button data-mode="spine" data-i="spine">Переплёт</button><button data-mode="studio" class="on" data-i="box">Студия</button><button data-mode="read" data-i="read">Чтение</button><button data-mode="orbit" data-i="orbit">Полёт</button><button data-mode="shot" data-i="camera">Кадры</button>
+<a href="#binding" data-mode="spine" data-i="spine">Переплёт</a>
+<a href="#studio" data-mode="studio" class="on" data-i="box">Студия</a>
+<a href="#reading" data-mode="read" data-i="read">Чтение</a>
+<a href="#flatplan" data-mode="plan" data-i="grid">Флэтплан</a>
+<a href="#flight" data-mode="orbit" data-i="orbit">Полёт</a>
+<a href="#frames" data-mode="shot" data-i="camera">Кадры</a>
 </nav>
 <div class="tools pill" id="actions"><button id="pdf" data-i="upload" title="Открыть свой PDF"><span class="btntext">Открыть PDF</span></button><input id="file" type="file" accept=".pdf,application/pdf" hidden>
 <button id="gesture" title="Управление руками" data-i="hand"><span class="btntext">Жесты</span></button><div class="sep"></div>
-<button class="ico" id="info" title="Как управлять книгой" data-i="help"></button><button class="ico" id="full" title="На весь экран" data-i="full"></button></div>
+<button class="ico share" id="share" title="Скопировать ссылку на этот вид" data-i="link"></button><button class="ico" id="info" title="Как управлять книгой" data-i="help"></button><button class="ico" id="full" title="На весь экран" data-i="full"></button></div>
 </header>
 <div id="caption"></div>
 <div id="snap" hidden><button id="startMovie" class="pill"><svg viewBox="0 0 24 24"><path d="M7 4L20 12 7 20Z" fill="currentColor"/></svg>Смотреть ролик</button><h2></h2><p>Blender Cycles · 114–115 · Сдвиг</p></div>
 <footer>
+<div id="readingView" class="pill" aria-label="Вид чтения"><button data-view="one" data-i="page" title="Одна страница"><span>Страница</span></button><button data-view="pair" data-i="read" title="Разворот"><span>Разворот</span></button></div>
 <div id="lights" class="pill"><span id="lit"></span>
 <button data-light="4" data-detail title="Шов"><i></i></button>
 <button data-light="6" data-detail title="Лён · 116–117"><i></i></button>
@@ -207,7 +214,7 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <button id="openbook" class="white">Открыть книгу<svg viewBox="0 0 24 24"><path d="M3 12h18m-8-8 8 8-8 8"/></svg></button>
 </div>
 <div id="progress"><input id="scrub" aria-label="Выбрать страницу" type="range" min="1" max="125" value="114">
-<div id="nav" class="pill"><button id="gallerybtn" class="ico" data-i="grid" title="Все страницы"></button><div class="sep"></div><button id="prev" class="ico" data-i="left" title="Назад"></button><button id="number" title="Перейти к странице">114 – 115</button><button id="next" class="ico" data-i="right" title="Дальше"></button><div class="sep"></div><button id="play" class="ico" title="Автопоказ" data-i="play"></button></div>
+<div id="nav" class="pill"><button id="gallerybtn" class="ico" data-i="grid" title="Флэтплан · G"></button><div class="sep"></div><button id="prev" class="ico" data-i="left" title="Назад"></button><button id="number" title="Перейти к странице">114 – 115</button><button id="next" class="ico" data-i="right" title="Дальше"></button><div class="sep"></div><button id="play" class="ico" title="Автопоказ" data-i="play"></button></div>
 </div>
 <div id="control" class="tools pill"><button id="minus" class="ico" title="Отдалить" data-i="minus"></button><button id="zoom" title="Вернуть исходный вид">100%</button><button id="plus" class="ico" title="Приблизить" data-i="plus"></button><div class="sep"></div><button class="ico" id="gear" data-i="sliders" title="Книга и свет"></button><button class="ico" id="hide" data-i="eye" title="Скрыть интерфейс · H"></button></div>
 </footer>
@@ -216,9 +223,10 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <div class="row"><h2>Книга и свет</h2><button class="ico close" data-i="x" title="Закрыть"></button></div>
 <div id="physical">
 <label>Подъём краёв<output></output></label><input aria-label="Подъём краёв" id="open" type="range" value="0">
-<label>Изгиб листа<output></output></label><input aria-label="Изгиб листа" id="curve" type="range" value="7">
-<label title="Ниже — плотный лист, выше — мягкий">Гибкость бумаги<output></output></label><input aria-label="Гибкость бумаги" id="flexLeaf" title="Меняет изгиб и запаздывание края при перелистывании" type="range" value="64">
+<label>Изгиб листа<output></output></label><input aria-label="Изгиб листа" id="curve" type="range" value="19">
+<label title="Ниже — плотный лист, выше — мягкий">Гибкость бумаги<output></output></label><input aria-label="Гибкость бумаги" id="flexLeaf" title="Меняет изгиб и запаздывание края при перелистывании" type="range" value="72">
 <label>Яркость света<output></output></label><input aria-label="Яркость света" id="exposure" type="range" min="45" max="155" value="100">
+<hr><label>Просвет бумаги<output></output></label><input aria-label="Просвет бумаги" type="range" id="translucency" value="38">
 <hr><div class="row"><h3>Загнуть уголок</h3><button id="unfold">Разогнуть</button></div>
 <div class="tray" id="corners"><button data-corner="LT">↖</button><button data-corner="RT">↗</button><button data-corner="LB">↙</button><button data-corner="RB" class="on">↘</button></div>
 <label>Сгиб<output></output></label><input aria-label="Сгиб" id="fold" type="range" value="0">
@@ -238,8 +246,8 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 </section>
 <section id="help" class="panel glass" hidden>
 <div class="row"><h2>Как смотреть</h2><button class="ico close" data-i="x" title="Закрыть"></button></div>
-<dl><dt>Листать</dt><dd>Края листа или ← →</dd><dt>Повернуть</dt><dd>Тяни за середину</dd><dt>Загнуть угол</dt><dd>Тяни за уголок</dd><dt>Приблизить</dt><dd>Колесо или двойной клик</dd><dt>Сдвинуть</dt><dd>Shift и перетаскивание</dd><dt>Сбросить вид</dt><dd>0</dd><dt>Сменить свет</dt><dd>1 — 4</dd><dt>Автопоказ</dt><dd>Пробел</dd><dt>Скрыть меню</dt><dd>H</dd></dl>
-<p>«Полёт» плавно обходит книгу по кругу. В «Кадрах» собраны оба разворота, момент перелистывания, обложка и шов. Стрелки переключают кадры. В «Переплёте» выбери «Шов» для крупного плана.</p>
+<dl><dt>Листать</dt><dd>Края листа или ← →</dd><dt>Повернуть</dt><dd>Тяни за середину</dd><dt>Загнуть угол</dt><dd>Тяни за уголок</dd><dt>Приблизить</dt><dd>Колесо или двойной клик</dd><dt>Сдвинуть</dt><dd>Shift и перетаскивание</dd><dt>Сбросить вид</dt><dd>0</dd><dt>Флэтплан</dt><dd>G</dd><dt>Сменить свет</dt><dd>1 — 4</dd><dt>Автопоказ</dt><dd>Пробел</dd><dt>Скрыть меню</dt><dd>H</dd></dl>
+<p>Во флэтплане нажми на миниатюру, чтобы читать разворот, или на номер под ней, чтобы открыть одну страницу. Кнопка с цепочкой копирует ссылку на текущий вид.</p><p>«Полёт» плавно обходит книгу по кругу. В «Кадрах» собраны оба разворота, момент перелистывания, обложка и шов. Стрелки переключают кадры. В «Переплёте» выбери «Шов» для крупного плана.</p>
 <button class="solid white" id="sourcebtn">Выбрать PDF</button>
 </section>
 <section id="import" class="panel glass" hidden>
@@ -251,7 +259,20 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 </section>
 </div>
 </div>
-<section id="thumbs" hidden><div class="row"><h2 id="overview">Страницы</h2><div class="row"><input id="goto" type="number" min="1" placeholder="Страница" aria-label="Номер страницы"><button id="jump" class="ico white" data-i="right" title="Перейти"></button><button class="ico" data-i="x" id="closethumbs" title="Закрыть"></button></div></div><div id="gallery"></div></section>
+<section id="thumbs" aria-labelledby="overview" hidden>
+<div id="fpHead">
+<div id="fpTitle"><h2 id="overview">Флэтплан</h2><span id="fpCount"></span></div>
+<div class="pill" id="fpType"><button id="fpPairs" data-i="read">Развороты</button><button id="fpPages" data-i="page">Страницы</button></div>
+<div id="fpEnd"><button id="fpShare" class="ico share" title="Скопировать ссылку на флэтплан" data-i="link"></button><button class="ico white" data-i="x" id="closethumbs" title="Вернуться к книге"></button></div>
+<div id="fpNav">
+<select id="chapter" aria-label="Раздел книги"></select>
+<div class="row" id="fpJump"><label for="goto">Стр.</label><input id="goto" inputmode="numeric" type="number" aria-label="Номер страницы" min="1" max="125"><button id="jump" title="Читать выбранную страницу">Читать</button></div>
+<div class="row" id="fpScale"><button id="fpMinus" class="ico" data-i="minus" title="Уменьшить миниатюры"></button><span data-i="grid"></span><button id="fpPlus" class="ico" data-i="plus" title="Увеличить миниатюры"></button></div>
+</div>
+</div>
+<div id="gallery"></div>
+</section>
+<dialog id="linkSheet" class="glass"><div class="row"><h3>Ссылка на книгу</h3><button id="closeLink" class="ico" data-i="x" title="Закрыть"></button></div><input readonly id="address" aria-label="Ссылка"></dialog>
 <button id="restore" class="pill ico" data-i="eye" title="Показать меню"></button>
 <button class="pill" id="stopmini">Выключить камеру</button><button id="freeze" class="white" hidden>Продолжить</button>
 <div id="notice" role="status" hidden></div>
