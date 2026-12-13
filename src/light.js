@@ -128,7 +128,7 @@ export const studioLight=`
 // Near ambient contact, the wide penumbra and the projected height of the
 // paper piles have separate scales. Lifting the boards opens the shadow.
 export const tableLight=`
- vec2 bounds=mix(vec2(2.011*cos(.47*layerRise),1.43),vec2(.99,1.423),caseMode);
+ vec2 bounds=mix(vec2(2.09*cos(.47*layerRise),1.43),vec2(.99,1.423),caseMode);
  vec2 at=coord-vec2(.03*caseMode,0.);
  vec2 b=abs(at)-bounds;
  float gap=length(max(b,vec2(0.)));
@@ -184,7 +184,14 @@ export const paperLight=`
  // Registration is in the sheet's UV frame, even when it twists in the air.
  float speck=fineFibre(floor(vBumpMapUv*vec2(1240.,1420.)))-.5;
  float detail=1.-smoothstep(.002,.01,fwidth(vBumpMapUv.x));
- outgoingLight*=1.+grain*(.405-.13*inkDepth)+speck*(.009+.025*detail);
+ // Multiple scales of pulp locked to UVs. Filter fibres smaller than
+ // a pixel to keep quiet shadows when the book turns.
+ vec2 uvF=vBumpMapUv;
+ float coarse=texture2D(surfaceTex,uvF*.293).g-.5;
+ float fibre=texture2D(surfaceTex,vec2(uvF.x*1.94+uvF.y*.42,uvF.y*.49)).r-.5;
+ float grainMix=grain*.47+fibre*.19*detail+coarse*.135;
+ outgoingLight*=1.+grainMix*(1.-.36*inkDepth)+speck*(.009+.025*detail);
+ outgoingLight+=vec3(.008,.006,.003)*fibreSheen*detail;
 `;
 
 export const edgeLight=`

@@ -53,6 +53,48 @@ const first=p=>split===true?p-(p-1)%2:p-p%2,valid=p=>p>=1&&p<=total;
 const ids=p=>single()?[p]:[first(p),first(p)+1];
 const views={case:{yaw:-1.115,tilt:1.022,seam:0,top:0},seam:{yaw:-1.016,tilt:1.286,seam:1,top:0},macro:{yaw:-1.09,tilt:1.27,seam:1,top:0,zoom:3.72},top:{yaw:-.016,tilt:.018,seam:0,top:1}};
 let topDown=false,rotateMode=false;
+let angleKey='spread',spinStart=null;
+const caseInAir=()=>mode==='orbit'&&(angleKey==='case'||angleKey==='seam');
+function spin(on){
+ flight=!!on;
+ spinStart=on?{yaw,tilt,ms:0}:null;
+ $('circle').classList.toggle('on',flight);
+ $('circle').setAttribute('aria-pressed',String(flight));
+ $('circle').title=flight?'Остановить облёт':'Включить облёт';
+}
+function flightPose(key,animate=false){
+ const previous=caseInAir();
+ angleKey=key;spin(false);dolly=null;rotateMode=false;cameraButtons();
+ const target={
+  spread:{yaw:-.32,tilt:.62,zoom:1.08},
+  reverse:{yaw:-2.97,tilt:2.82,zoom:1.06},
+  case:{yaw:-.61,tilt:.67,zoom:1.03,seam:0,top:0},
+  seam:{...views.seam,zoom:1.76}
+ }[key];
+ const end={...target,panX:0,panY:0};
+ select('[data-flight]','flight',key);
+ if(animate&&previous===caseInAir()&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+  const delta=end.yaw-yaw;
+  dolly={ms:0,duration:660,from:{...view,panX,panY,yaw:end.yaw-Math.atan2(Math.sin(delta),Math.cos(delta)),tilt,zoom},to:end};
+ }else{
+  if(caseInAir())view={...target};
+  ({yaw,tilt,panX,panY,zoom}=end);
+  $('zoom').textContent=Math.round(100*zoom)+'%'
+ }
+ dirty=true
+}
+function restorePaper(){
+ try{
+  const values=JSON.parse(localStorage.getItem('sdvig-paper-v1')||'{}');
+  for(const id of ['curve','open','flexLeaf','translucency','exposure']){
+   if(Number.isFinite(values[id]))range(id,clamp(values[id],+($(id).min||0),+($(id).max||100)))
+  }
+ }catch{}
+}
+function rememberPaper(){
+ try{localStorage.setItem('sdvig-paper-v1',JSON.stringify(Object.fromEntries(['curve','open','flexLeaf','translucency','exposure'].map(id=>[id,val(id)]))))}catch{}
+}
+
 let view={...views.case},focusKey='case',dolly=null;
 function closeup(name,animate=true){
  focusKey=name;
@@ -124,7 +166,7 @@ function sync(){
  const l=t?t.left:a,r=t?t.right:a+1;
  const fl=foldOf(l),fr=foldOf(r),ft=foldOf(t?.from);
  const fraction=p=>clamp((first(p)-(split===true?1:0))/(2*Math.ceil(total/2)),0,1);
- space.update({cover:map(1),binding:mode==='spine',
+ space.update({cover:map(1),binding:mode==='spine'||caseInAir(),
   left:map(l),right:map(r),front:map(t?.front),back:map(t?.back),leftUnder:map(l-2),rightUnder:map(r+2),leftBack:map(l-1),rightBack:map(r+1),
   direction:t?.dir,turn:t?t.pos:null,turnFold:ft.amount,turnUpper:ft.upper,
   foldL:fl.amount,foldR:fr.amount,upperL:fl.upper,upperR:fr.upper,
@@ -172,7 +214,7 @@ function renderFlat(){
  dirty=true
 }
 function transform(){
- if(physical()){space.render({yaw,tilt,zoom,panX,panY,open:amount('open'),orbit:mode==='orbit',spine:mode==='spine',view});return}
+ if(physical()){space.render({yaw,tilt,zoom,panX,panY,open:amount('open'),orbit:mode==='orbit',spine:mode==='spine'||caseInAir(),view});return}
  if(mode==='read'){
   const w=$('flat').firstElementChild,ratio=ids(page).filter(valid).length===1?5/7:10/7;
   const clean=document.body.classList.contains('clean');
@@ -203,7 +245,7 @@ function controls(){
 }
 function present(){
  playing=null;elapsed=0;evict();controls();
- if(mode==='read')renderFlat();else if(physical()){sync();if(mode==='spine'&&!map(1))loadPage(1).then(sync).catch(()=>notify('Не удалось отобразить обложку'))}
+ if(mode==='read')renderFlat();else if(physical()){sync();if(!map(1))loadPage(1).then(sync).catch(()=>notify('Не удалось отобразить обложку'))}
  dirty=true;if(mode!=='shot')warm();recordRoute(autoplay)
 }
 function auto(b){
@@ -217,6 +259,7 @@ function cameraButtons(){
 function resetCamera(){
  dolly=null;rotateMode=false;cameraButtons();
  if(mode==='spine'){closeup(focusKey,false);return}
+ if(mode==='orbit'){flightPose(angleKey);return}
  panX=panY=0;zoom=1;const camera=looks[look]||looks[1];
  tilt=topDown?0:camera.tilt;yaw=topDown?0:camera.yaw;
  $('zoom').textContent='100%';flight=true;dirty=true
@@ -237,8 +280,8 @@ function openFromCover(){setMode('studio',false,focusKey==='top')}
 // selected camera for both picking and rendering, never an in-between pose.
 function settleCamera(){
  if(!dolly)return;
- if(mode==='studio'||mode==='spine'&&focusKey==='top'){
-  if(mode==='spine')view={...dolly.to};
+ if(mode==='studio'||mode==='orbit'||mode==='spine'&&focusKey==='top'){
+  if(mode==='spine'||caseInAir())view={...dolly.to};
   ({yaw,tilt,panX,panY,zoom}=dolly.to);
   $('zoom').textContent=Math.round(zoom*100)+'%';
   transform()
@@ -247,7 +290,8 @@ function settleCamera(){
 }
 function zoomTo(z,x=innerWidth/2,y=innerHeight/2){
  if(dolly){const factor=z/zoom;settleCamera();z=zoom*factor}
- const q=clamp(z,.55,6),ratio=q/zoom;
+ if(mode==='orbit')spin(false);
+ const q=clamp(z,.55,mode==='orbit'||mode==='spine'?12:6),ratio=q/zoom;
  panX=panX*ratio+(x-innerWidth/2)*(1-ratio);panY=panY*ratio+(y-innerHeight/2)*(1-ratio);
  if(q<=1){panX=0;panY=0}
  zoom=q;$('zoom').textContent=Math.round(100*zoom)+'%';dirty=true
@@ -281,6 +325,7 @@ function pullSheet(d){
 }
 async function go(p,animate=true){
  if(mode==='shot'||!valid(p)||playing||busy)return;
+ if(caseInAir())flightPose('spread');
  const old=first(page),to=first(p),dir=to>old?1:-1,token=++request;
  busy=true;cacheTask++;
  try{
@@ -300,10 +345,12 @@ function turn(d,manual=true){
  if(paused)return;
  if(mode==='shot'){shade(look+d);recordRoute();return}
  if(mode==='spine'){openFromCover();return}
+ if(caseInAir()){flightPose('spread');recordRoute();return}
  if(manual)auto(false);
  if(valid(next(d)))go(next(d));else if(!manual)auto(false)
 }
 function setMode(k,exact=false,top=false){
+ if(k==='orbit'&&!exact)angleKey='spread';
  drag=null;pointers.clear();pinch=null;
  dolly=null;
  if(!space&&k==='spine'){k='shot';look=4}
@@ -319,7 +366,7 @@ function setMode(k,exact=false,top=false){
  $('stage').hidden=!physical();$('flat').hidden=k!=='read';$('shot').hidden=$('snap').hidden=k!=='shot';
  if(k==='shot'){auto(false);closePanel('tweak');helptext('Студийные рендеры · меняй свет стрелками или кнопками слева')}
  else if(k==='spine'){auto(false);closePanel('tweak');helptext('Открытый корешок · выбери «Шов» или поверни книгу мышью')}
- else if(k==='orbit')helptext('Перетаскивание останавливает облёт · 0 запускает снова');
+ else if(k==='orbit')helptext('Вращай за фон · потяни уголок по диагонали · колёсико приближает');
  else if(k==='read')helptext('Двойной клик приближает страницу · тяни, чтобы сдвинуть');
  else helptext('Листай по странице · вращай за фон · тяни уголок по диагонали');
  shade(look);present()
@@ -337,7 +384,7 @@ function tick(now){
   if(drag?.pending)pullSheet(drag);
   if(dolly){
    const a=dolly;a.ms+=dt;const m=clamp(a.ms/(a.duration||660),0,1),q=m*m*(3-2*m);
-   const currentView=mode==='spine'?view:{};
+   const currentView=mode==='spine'||caseInAir()?view:{};
    for(const key of Object.keys(a.to))currentView[key]=lerp(a.from[key],a.to[key],q);
    ({yaw,tilt,panX,panY,zoom}=currentView);$('zoom').textContent=Math.round(100*zoom)+'%';
    dirty=true;if(m===1)dolly=null
@@ -350,7 +397,14 @@ function tick(now){
     else positionTurn(a,lerp(a.start,a.finish,.5-.5*Math.cos(m*Math.PI)))
    }
   }else if(autoplay&&!busy&&(elapsed+=dt)>=val('interval')*1000){elapsed=0;turn(1,false)}
-  if(mode==='orbit'&&flight&&!playing?.held){yaw+=.00016*dt;tilt=.65+.27*Math.sin(yaw*1.55);dirty=true}
+  if(mode==='orbit'&&flight&&spinStart&&!playing?.held){
+   // A closed path passing above and beneath the book. A pause or a grab
+   // freezes the angle exactly, resuming does not jump to the top.
+   const t=(spinStart.ms+=dt)*.00022;
+   yaw=spinStart.yaw+.37*Math.sin(t)+.5*t;
+   tilt=spinStart.tilt+t;
+   dirty=true
+  }
  }
  if(dirty&&!routing&&$('thumbs').hidden){
   dirty=false;
@@ -383,8 +437,14 @@ on('gesture',()=>panel('handpanel'));on('gear',()=>panel('tweak'));on('info',()=
 all('[data-closeup]').forEach(b=>b.onclick=()=>{closeup(b.dataset.closeup);recordRoute()});
 all('[data-detail]').forEach(b=>b.querySelector('i').style.backgroundImage='url(art/mini-'+b.dataset.light+'.webp)');
 on('openbook',openFromCover);
+all('[data-flight]').forEach(b=>b.onclick=()=>{
+ if(busy||playing)return;
+ auto(false);flightPose(b.dataset.flight,true);recordRoute()
+});
+on('circle',()=>{settleCamera();spin(!flight)});
 on('topView',overhead);
 on('rotateView',()=>{
+ if(mode==='orbit')spin(false);
  rotateMode=!rotateMode;cameraButtons();surface.style.cursor=rotateMode?'grab':'';
  helptext(rotateMode?'Вращение включено · нажми ещё раз для листания':'Листай по странице · вращай за фон')
 });
@@ -398,13 +458,14 @@ all('#modes a').forEach(a=>a.onclick=e=>{
   navigate({mode:k,page,one,look:k==='shot'||look<4?look:1,focus:focusKey});
  }else setMode(k,false,mode==='spine'&&focusKey==='top')
 });
-all('[data-light]').forEach(b=>b.onclick=()=>{shade(+b.dataset.light,mode!=='spine');recordRoute()});
+all('[data-light]').forEach(b=>b.onclick=()=>{shade(+b.dataset.light,mode!=='spine'&&mode!=='orbit');recordRoute()});
 all('[data-corner]').forEach(b=>{b.title=({LT:'Слева сверху',LB:'Слева снизу',RT:'Справа сверху',RB:'Справа снизу'})[b.dataset.corner];b.onclick=()=>{activeCorner=b.dataset.corner;reflectCorner()}});
 all('[data-view]').forEach(b=>b.onclick=()=>{one=b.dataset.view==='one';resetCamera();present()});
 all('[data-format]').forEach(b=>b.onclick=()=>{format=b.dataset.format;select('[data-format]','format',format)});
 for(const id of ['open','curve','flexLeaf','translucency','exposure','fold','interval']){
  range(id);$(id).oninput=()=>{
   range(id);
+  if(id!=='interval'&&id!=='fold')rememberPaper();
   if(id==='fold')foldTo(amount(id));
   else if(id==='exposure')shade(look,false);
   else if(id==='interval')$('seconds').textContent=val(id)+' с';
@@ -412,7 +473,7 @@ for(const id of ['open','curve','flexLeaf','translucency','exposure','fold','int
  }
 }
 on('unfold',()=>{dogears.delete(first(page));dogears.delete(first(page)+1);reflectCorner();sync()});
-on('reset',()=>{range('open',0);range('curve',19);range('flexLeaf',72);range('translucency',38);range('exposure',100);shade(look);sync()});
+on('reset',()=>{range('open',0);range('curve',19);range('flexLeaf',72);range('translucency',38);range('exposure',100);rememberPaper();shade(look);sync()});
 on('zoom',()=>{resetCamera()});on('plus',()=>zoomTo(zoom*1.24));on('minus',()=>zoomTo(zoom/1.24));
 on('prev',()=>turn(-1));on('next',()=>turn(1));on('play',()=>{if(paused)hands.resume();auto(!autoplay);if(autoplay&&!valid(next(1)))go(1,false)});
 function clean(){document.body.classList.toggle('clean');dirty=true}
@@ -425,7 +486,7 @@ $('scrub').onchange=()=>{auto(false);if(playing||busy){controls();return}go(val(
 let routing=false,routeRun=0,initialised=false,prePlan=null,planOwnsEntry=false;
 function state(){
  if(plan.active())return {mode:'plan',page:plan.page,individual:plan.individual};
- return {mode,page,look,one,focus:focusKey,top:topDown};
+ return {mode,page,look,one,angle:angleKey,focus:focusKey,top:topDown};
 }
 function urlFor(s){return hashFor(s,total,split)}
 function navLinks(){
@@ -520,6 +581,7 @@ async function navigate(s,replace=false,fromURL=false){
   if(task!==routeRun)return;
   page=needed;if(s.one!==undefined)one=s.one;
   if(s.focus)focusKey=s.focus;
+  if(s.mode==='orbit')angleKey=s.angle||'spread';
   look=s.look??(look>3?1:look);
   busy=false;
   if(needsGPU&&!space){
@@ -578,7 +640,7 @@ async function replaceSource(doc,sp){
  source=doc;split=sp;total=doc?(sp==='mixed'?doc.count*2-1:doc.count*(sp?2:1)):pages.length;page=doc?1:114;
  store.clear();$('loading').hidden=false;
  try{
-  for(const p of [first(page),first(page)+1])await loadPage(p);
+  for(const p of new Set([1,first(page),first(page)+1]))await loadPage(p);
   if(rev!==revision)return;
   prior.store.forEach(v=>v.map?.dispose());prior.source?.close().catch(()=>{});
   dogears.clear();busy=false;
@@ -648,15 +710,15 @@ surface.onpointerdown=e=>{
   pinch=touches();drag=null;lastTap=0;return
  }
  if(pointers.size!==1)return;
- const cover=mode==='spine'&&focusKey==='top';
+ const cover=mode==='spine'&&focusKey==='top'||caseInAir();
  const hit=physical()&&(mode!=='spine'||cover)?space.hit(x,y,cover,e.pointerType==='touch'?14:7):null;
  const pan=e.button===2||e.shiftKey||e.button===1;
  const orbit=physical()&&(e.altKey||rotateMode);
  let type='orbit';
  if(pan||!physical())type='pan';
- else if(!orbit&&hit)type=cover?'cover':'paper';
- else if(!orbit&&zoom>=1.55)type='pan';
- if(mode==='orbit')flight=false;
+ else if(!orbit&&hit)type=cover?(caseInAir()?'orbit':'cover'):'paper';
+ else if(!orbit&&zoom>=1.55&&mode!=='orbit')type='pan';
+ if(mode==='orbit')spin(false);
  const now=performance.now();
  drag={id:e.pointerId,link,x,y,lastX:x,lastY:y,pan,sample:now,distance:0,speed:0,
   threshold:e.pointerType==='touch'?7:4,type,hit,moved:false};
@@ -667,7 +729,7 @@ function movePointer(e){
  const x=e.clientX,y=e.clientY;
  if(!pointers.has(e.pointerId)){
   if(physical()&&!playing&&e.pointerType==='mouse'){
-   const cover=mode==='spine'&&focusKey==='top';
+   const cover=mode==='spine'&&focusKey==='top'||caseInAir();
    const h=!rotateMode&&!e.altKey&&(mode!=='spine'||cover)?space.hit(x,y,cover):null;
    surface.style.cursor=e.shiftKey?'move':!h?'grab':!cover&&dogear(h)?
     (h.side*(h.v-.5)>0?'nesw-resize':'nwse-resize'):cover||h.u>.75?'pointer':'ew-resize'
@@ -720,7 +782,7 @@ function movePointer(e){
   }
  }else if(d.type==='orbit'){
   flight=false;yaw-=(x-d.lastX)*.007;
-  tilt=clamp(tilt+(y-d.lastY)*.006,0,mode==='orbit'?Math.PI-.001:1.374);dirty=true
+  tilt=mode==='orbit'?tilt+(y-d.lastY)*.006:clamp(tilt+(y-d.lastY)*.006,0,1.374);dirty=true
  }
  d.lastX=x;d.lastY=y
 }
@@ -804,10 +866,10 @@ window.addEventListener('keydown',e=>{if($('movie').open||$('linkSheet').open||r
  else if(k==='-')zoomTo(zoom/1.23);
  else if(k==='h'||k==='р')clean();
  else if(k==='g'||k==='п')overview();
- else if(/^[1-4]$/.test(k)&&mode!=='read'){shade(+k-1);recordRoute()}
+ else if(/^[1-4]$/.test(k)&&mode!=='read'){shade(+k-1,mode!=='orbit'&&mode!=='spine');recordRoute()}
 });
 function init(){
- followHash();
+ restorePaper();followHash();
  requestAnimationFrame(tick)
 }
 const theater=$('movie');

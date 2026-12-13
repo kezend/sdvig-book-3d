@@ -12,8 +12,8 @@ export function studio(el,model,invalidate=()=>{}){
  const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance',alpha:false});
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
  renderer.outputColorSpace=T.SRGBColorSpace;
- const scene=new T.Scene(),camera=new T.PerspectiveCamera(25,1,.05,120);
- const book=makeBook(model);
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(25,1,.24,120);
+ const book=makeBook(model,innerWidth<700);
  scene.add(book.group);
  const hemi=new T.HemisphereLight(0xffffff,0xb0a294,1);
  hemi.position.set(0,0,10);
@@ -30,7 +30,11 @@ export function studio(el,model,invalidate=()=>{}){
  renderer.shadowMap.autoUpdate=false;
  renderer.shadowMap.needsUpdate=true;
  rim.position.set(1.3,3.9,1.58);
- scene.add(hemi,key,rim);
+ // A flagged softbox lights only the binding and the underside. The
+ // environment remains zero radiance behind the object in flight.
+ const bounce=new T.DirectionalLight(0xfff6e9,0);
+ bounce.position.set(-1.8,1.1,-3.8);
+ scene.add(hemi,key,rim,bounce);
  const noise=document.createElement('canvas');noise.width=noise.height=512;
  const ctx=noise.getContext('2d');ctx.fillStyle='#eee';ctx.fillRect(0,0,512,512);
  let seed=445;
@@ -93,7 +97,12 @@ export function studio(el,model,invalidate=()=>{}){
   const receiving=paper&&!moving;
   if(yarn)mat.roughness=.89;
   if(paper)mat.roughness=.77;
-  if(paper||cap){mat.bumpMap=paperBump;mat.bumpScale=cap?.146:.108}
+  if(paper||cap){mat.bumpMap=paperBump;mat.bumpScale=cap?.032:.019}
+  if(cloth){
+    mat.bumpMap=fibre.linen.clone();mat.bumpMap.repeat.set(1,1);
+    fibre.linen.image.decode().then(()=>{mat.bumpMap.needsUpdate=true;invalidate()}).catch(()=>{});
+    mat.bumpScale=.024;mat.roughness=.81;
+  }
   const target=ground?'ground':yarn?'cotton':cloth?'case':paper?(hasBack?(moving?'turn':'leaf'):'under'):cap?'cover':seam?'fold':edges?'edges':slips?'slip':'board';
   mat.customProgramCacheKey=()=>target;
   if(hasBack)mat.userData.show={value:0};
@@ -168,7 +177,12 @@ export function studio(el,model,invalidate=()=>{}){
        outgoingLight*=vec3(1.21,.94,.83)*(.87+.26*loose);
        outgoingLight+=vec3(.175,.043,.021)*pile*brightness*(.7+.6*loose);
      `]:[]),
-     ...(cloth?['float weave=texture2D(surfaceTex,(worldSheet.xy+worldSheet.zz)*1.6).r;outgoingLight*=.62+.87*weave;']:[])
+     ...(cloth?[`
+       float weave=texture2D(surfaceTex,vBumpMapUv).r;
+       float nap=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
+       outgoingLight*=.66+.85*weave;
+       outgoingLight+=vec3(.032,.043,.062)*nap*(.8+weave)*brightness;
+     `]:[])
     ]),
     'outgoingLight=shoulder(outgoingLight);',
     '#include <opaque_fragment>'
@@ -242,12 +256,16 @@ export function studio(el,model,invalidate=()=>{}){
   render(o){
    const {yaw,tilt,zoom,panX,panY,orbit,open,spine,view}=o;
    if(book.group.visible===spine)renderer.shadowMap.needsUpdate=true;
+   bounce.intensity=orbit?2.38:0;
+   scene.background.set(orbit?0x000000:backdrop.value);
    book.group.visible=!spine;cut.group.visible=!!spine;binding.value=spine?1:0;
    const narrow=innerWidth<=860&&innerHeight>590;
-   const fill=Math.max(.47,Math.min(.82,1-(narrow?251:156)/innerHeight));
+   const clean=document.body.classList.contains('clean');
+   const fill=clean?.93:Math.max(.4,Math.min(.82,1-((narrow?251:156)+(orbit?52:0))/innerHeight));
    const focus=spine?view.seam:0,top=spine?view.top:0;
    const baseHeight=Math.max((2.29+.76*top)/fill,(3.98-1.62*top)/camera.aspect);
-   const size=spine?T.MathUtils.lerp(baseHeight,Math.max(.76/fill,1.34/camera.aspect),focus):Math.max((orbit?4.85:3.71)/fill,(orbit?5.45:4.69)/camera.aspect);
+   const size=spine?T.MathUtils.lerp(orbit?Math.max(3.52/fill,3.84/camera.aspect):baseHeight,Math.max(.76/fill,1.34/camera.aspect),focus):
+    Math.max((orbit?3.99:3.71)/fill,(orbit?5.06:4.69)/camera.aspect);
    const d=size/(2*Math.tan(camera.fov*Math.PI/360));
    const a=Math.sin(yaw),b=Math.cos(yaw),c=Math.cos(tilt),s=Math.sin(tilt);
    const target=spine?new T.Vector3(-.061-.931*focus,-.048-.487*focus,.087):new T.Vector3(0,-.061,.12+.47*open);
@@ -256,7 +274,7 @@ export function studio(el,model,invalidate=()=>{}){
    camera.up.set(-a*c,b*c,s);
    camera.position.set(a*s*dist,-b*s*dist,c*dist).add(target);
    camera.lookAt(target);
-   camera.zoom=zoom;camera.setViewOffset(innerWidth,innerHeight,-panX,-panY,innerWidth,innerHeight);
+   camera.zoom=zoom;camera.setViewOffset(innerWidth,innerHeight,-panX,-panY-(orbit&&!clean?18:0),innerWidth,innerHeight);
    camera.updateProjectionMatrix();
    floor.visible=!orbit;
    renderer.render(scene,camera);

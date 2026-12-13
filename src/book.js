@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {openBinding,refinePages} from './finish.mjs';
 
 const { PI, sin, cos, exp, max, min, sqrt } = Math;
 const clamp = x => max(0, min(1, +x || 0));
@@ -64,9 +65,10 @@ function assemble(model,id,parent){
     if(!sets.has(code))sets.set(code,{key,side,p:[],i:[]});
     return sets.get(code)
   }
-  for(const item of model[id]){
-    const side=item.name.startsWith('Левая')?-1:item.name.startsWith('Правая')?1:0;
+  for(const item of id==='bindings'?openBinding(model):model[id]){
+    const side=item.side||0;
     const set=material(item.mat,side),base=set.p.length/3;
+    if(item.print)set.print=item.print;
     for(const n of item.p)set.p.push(n);
     for(const n of item.i)set.i.push(n+base)
   }
@@ -78,10 +80,10 @@ function assemble(model,id,parent){
     const path=new T.CatmullRomCurve3(yarn.pts.map(q=>new T.Vector3(...q)),false,'catmullrom',.5);
     // At normal viewing distance the seam is subpixel. The closed macro
     // view sweeps three helices around a transported frame like the Cycles yarn.
-    const length=path.getLength(), strands=id==='closed'?3:1;
-    const steps=Math.max(7,Math.ceil(length/(strands===3?.00205:.009)));
+    const length=path.getLength(), strands=3;
+    const steps=Math.max(10,Math.ceil(length/(id==='closed'?.00182:.00245)));
     const frames=path.computeFrenetFrames(steps,false),pts=path.getSpacedPoints(steps);
-    const seg=strands===3?6:7;
+    const seg=9;
     for(let strand=0;strand<strands;strand++) {
       const base=set.p.length/3;
       for(let j=0;j<=steps;j++){
@@ -89,13 +91,13 @@ function assemble(model,id,parent){
         const phase=t*PI*2/.0164+2*PI*strand/strands+.082*sin(t*136);
         const r=yarn.r*(1+.036*sin(t*184)+.017*sin(t*563));
         const dye=.962+.045*cos(4.1*strand+.7)+.026*sin(t*97+strand);
-        const c=strands===3?.47*r:0,d=strands===3?.58*r:r;
+        const c=.47*r,d=.58*r;
         const at=pts[j],A=frames.normals[j],B=frames.binormals[j];
         for(let k=0;k<seg;k++){
-          const a=k*2*PI/seg+(strands>1?phase:0);
+          const a=k*2*PI/seg+phase;
           const x=c*cos(phase)+d*cos(a),y=c*sin(phase)+d*sin(a);
           set.p.push(at.x+x*A.x+y*B.x,at.y+x*A.y+y*B.y,at.z+x*A.z+y*B.z);
-          const ao=strands===3?.76+.24*cos(a-phase):1;
+          const ao=.76+.24*cos(a-phase);
           const level=ao*dye;
           set.shading.push(level,level*(1+.07*sin(strand*2)),level);
           if(j){
@@ -110,17 +112,23 @@ function assemble(model,id,parent){
 
   }
   let title;
-  for(const {side,key,p,i,shading} of sets.values()) {
+  for(const {side,key,p,i,shading,print} of sets.values()) {
     const m=new T.MeshStandardMaterial({color:tones[key]||white,roughness:key==='Нить'?.73:.87,side:T.DoubleSide});
     const geo=geometry(p,i);
     if(shading){
       geo.setAttribute('color',new T.Float32BufferAttribute(shading,3));m.vertexColors=true
     }
     if(key==='Печать'){
-      const uv=[];for(let j=0;j<p.length;j+=3)uv.push((p[j]-.031)/1.979+.5,p[j+1]/2.846+.5);
+      const uv=[],source=print||p;
+      for(let j=0;j<source.length;j+=3)uv.push((source[j]-.031)/1.979+.5,source[j+1]/2.846+.5);
+      geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    }
+    if(key==='Полотно'){
+      const uv=[];for(let j=0;j<p.length;j+=3)uv.push((side||1)*p[j]*2.85+p[j+2],p[j+1]*2.85+p[j+2]);
       geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
     }
     const obj=mesh(parent,key,geo,m,true);
+    obj.userData.board=side;
     if(key==='Печать')title=obj;
     if(side)boards.push({obj,side})
   }
@@ -129,13 +137,29 @@ function assemble(model,id,parent){
 export function makeBinding(model){
   const group=new T.Group();group.name='Открытый корешок';
   const {title}=assemble(model,'closed',group);
-  return {group,cover:map=>bindMap(title,map),hit:ray=>ray.intersectObject(title,false)[0]}
+  return {group,cover:map=>map&&bindMap(title,map),hit:ray=>ray.intersectObject(title,false)[0]}
 }
 
-export function makeBook(model) {
+export function makeBook(model,compact=false) {
   const group = new T.Group(); group.name='Сдвиг · Блок';
-  const {N,M,left:L,right:R,split}=model, K=(M+1)*(N+1);
-  const {boards}=assemble(model,'bindings',group);
+  const {N,M,left:L,right:R,split,rx,ry}=refinePages(model,compact), K=(M+1)*(N+1);
+  const {boards,title}=assemble(model,'bindings',group);
+  // Flexible linen joints keep the endpapers attached as both boards rise.
+  const hinges=[-1,1].map(s=>{
+    const n=12,g=new T.PlaneGeometry(1,1,n,1);
+    const o=mesh(group,'Шарнир',g,new T.MeshStandardMaterial({color:0xc9baa4,side:T.DoubleSide,roughness:.9}));
+    o.userData.board=s;
+    return ()=>{
+      const p=g.attributes.position;
+      for(let i=0;i<=n;i++){
+        const t=i/n;
+        const x=.084*(1-t)+(.119*C+.004*S)*t;
+        const z=.046*(1-t)+(base+.119*S-.004*C)*t+.003*sin(t*PI);
+        p.setXYZ(i,s*x,1.398,z);p.setXYZ(i+n+1,s*x,-1.398,z)
+      }
+      p.needsUpdate=true;g.computeVertexNormals();g.boundingSphere=null
+    }
+  });
   const base=model.base,pulp=model.pulp;
   function paper(side) {
     return new T.MeshStandardMaterial({color:white,roughness:.84,side,
@@ -184,6 +208,10 @@ export function makeBook(model) {
   for(let j=0;j<M;j++)path.push(j*(N+1)+N);
   for(let i=N;i>=0;i--)path.push(M*(N+1)+i);
   const row=path.length;
+  // The compressed block is not folded, so it needs fewer cross-sections
+  // than the free sheet. Sample exactly at the original registration points.
+  const blockPath=path.filter(k=>(k%(N+1))%rx===0&&Math.floor(k/(N+1))%ry===0);
+  const blockRow=blockPath.length;
   // Three rings per leaf form a recessed seam, a bright lip and the cut face.
   // The cross section is viewable even from table height, without a normal map.
   const layers=63*3;
@@ -192,16 +220,16 @@ export function makeBook(model) {
     return [168,202,225,239,242,228,220,181][y%8]+15*(r()-.5)+9*sin(n*2.455)+3*cos(.5*x+n);
   });
   function cutEdge(s){
-    const p=new Float32Array(3*row*(layers+1)),uv=new Float32Array(2*row*(layers+1)),ids=[];
+    const p=new Float32Array(3*blockRow*(layers+1)),uv=new Float32Array(2*blockRow*(layers+1)),ids=[];
     const rgb=new Float32Array(p.length);
-    for(let j=0;j<=layers;j++)for(let i=0;i<row;i++){
-      const k=j*row+i;uv[2*k]=i/(row-1)*7;uv[2*k+1]=j/(3*64);
+    for(let j=0;j<=layers;j++)for(let i=0;i<blockRow;i++){
+      const k=j*blockRow+i;uv[2*k]=i/(blockRow-1)*7;uv[2*k+1]=j/(3*64);
       const leaf=Math.floor(j/3);
       const a=[.54,1,.92][j%3]*(.96+.04*cos(1.32*leaf))*(leaf%8===0&&j%3===0?.79:1);
       rgb[3*k]=a;rgb[3*k+1]=a*.989;rgb[3*k+2]=a*.953;
-      if(j<layers&&i<row-1){
-        if(s>0)ids.push(k,k+1,k+1+row,k,k+1+row,k+row);
-        else ids.push(k,k+1+row,k+1,k,k+row,k+1+row);
+      if(j<layers&&i<blockRow-1){
+        if(s>0)ids.push(k,k+1,k+1+blockRow,k,k+1+blockRow,k+blockRow);
+        else ids.push(k,k+1+blockRow,k+1,k,k+blockRow,k+1+blockRow);
       }
     }
     const g=geometry(p,ids);g.setAttribute('uv',new T.BufferAttribute(uv,2));
@@ -291,7 +319,7 @@ export function makeBook(model) {
   function edgeShape({g,s}) {
     const p=g.attributes.position.array,z=s<0?zL:zR,air=s<0?airL:airR;
     const stack=s<0?f:1-f, count=3*max(1,Math.round(stack*63));
-    g.setDrawRange(0,6*(row-1)*count);
+    g.setDrawRange(0,6*(blockRow-1)*count);
     for(let j=0;j<=count;j++){
       const leaf=Math.floor(j/3),step=j%3;
       const t=(leaf+[0,.19,.82][step])/(count/3);
@@ -299,8 +327,8 @@ export function makeBook(model) {
       const section=.0032*sin(leaf*.77)+.0018*cos(leaf*2.71)+.0023*sin(t*11)+.00068*(leaf%8-3.5);
       const bevel=j===count?0:(step===0?-.00087:.00042);
       const ox=.116*(1-t),grain=section*(1-t*t*t*t);
-      for(let i=0;i<row;i++){
-        const k=path[i],idx=3*(j*row+i),x=R.p[k*3],y=R.p[k*3+1];
+      for(let i=0;i<blockRow;i++){
+        const k=blockPath[i],idx=3*(j*blockRow+i),x=R.p[k*3],y=R.p[k*3+1];
         const u=(k%(N+1))/N;
         const spread=t*air[k]*.23;
         const dx=ox*exp(-8*u)+u*(loosen+grain+bevel+spread);
@@ -310,7 +338,7 @@ export function makeBook(model) {
         p[idx+2]=base+S*(x+dx)+t*(z[k]-base-air[k]-.0036*min(1,air[k]*1000))+(t**5-t)*loose;
       }
     }
-    changed(g,row,count+1,s);
+    changed(g,blockRow,count+1,s);
   }
   // Resample the Blender simulation in time and across the fibres. The returning
   // leaf starts from the other side, so we mirror the lag as well as the path.
@@ -391,6 +419,7 @@ export function makeBook(model) {
 
   let prev={};
   function update(o) {
+    if(o.cover)bindMap(title,o.cover);
     const nextF=clamp(o.fraction),nextOpen=clamp(o.open),nextBend=clamp(o.curve);
     const rebuild=f!==nextF||prev.open!==nextOpen||bend!==nextBend;
     const fl=clamp(o.foldL),fr=clamp(o.foldR),turning=o.turn!=null;
@@ -404,7 +433,7 @@ export function makeBook(model) {
         obj.rotation.y=-side*angle;
         obj.position.set(side*base*S,0,base*(1-C));
       }
-      heights(); edges.forEach(edgeShape);slips.forEach(floatSheet);
+      hinges.forEach(h=>h());heights(); edges.forEach(edgeShape);slips.forEach(floatSheet);
     }
     for(const [page,under,fold,upper,was,wasUpper,face,back,below,t] of [
       [left,underL,fl,!!o.upperL,prev.l,prev.ul,o.left,o.leftBack,o.leftUnder,1],
@@ -430,6 +459,10 @@ export function makeBook(model) {
     group.updateWorldMatrix(true,true);
     const h=raycaster.intersectObjects(pageTargets,false)[0];
     if(!h)return null;
+    if(raycaster.ray.direction.z>0){
+      const obstruction=raycaster.intersectObjects(boards.map(b=>b.obj),false)[0];
+      if(obstruction&&obstruction.distance<h.distance)return null;
+    }
     const side=h.object===left.face||h.object===left.verso?-1:1;
     let u=side<0?1-h.uv.x:h.uv.x;
     if(h.object===left.verso||h.object===right.verso)u=1-u;

@@ -172,7 +172,7 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 @media(max-width:860px){#snap{bottom:115px}#snap h2,#snap p{display:none}}
 @media(max-height:560px){#snap{left:12px;bottom:54px}#snap h2,#snap p{display:none}#startMovie{margin:0;font-size:13px}}
 </style>
-<link rel="stylesheet" href="viewer/navigation.css?v=6.0">
+<link rel="stylesheet" href="viewer/navigation.css?v=6.2">
 </head>
 <body data-mode="studio">
 <div id="scene">
@@ -196,6 +196,10 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <button id="gesture" title="Управление руками" data-i="hand"><span class="btntext">Жесты</span></button><div class="sep"></div>
 <button class="ico share" id="share" title="Скопировать ссылку на этот вид" data-i="link"></button><button class="ico" id="info" title="Как управлять книгой" data-i="help"></button><button class="ico" id="full" title="На весь экран" data-i="full"></button></div>
 </header>
+<div class="pill" id="flightTools" role="group" aria-label="Ракурс в полёте">
+<button data-flight="spread" class="on">Разворот</button><button data-flight="case">Обложка</button><button data-flight="seam">Шов</button><button data-flight="reverse">Оборот</button>
+<div class="sep"></div><button id="circle" title="Включить или остановить облёт" aria-pressed="false">Облёт</button>
+</div>
 <div id="caption"></div>
 <div id="snap" hidden><button id="startMovie" class="pill"><svg viewBox="0 0 24 24"><path d="M7 4L20 12 7 20Z" fill="currentColor"/></svg>Смотреть ролик</button><h2></h2><p>Blender Cycles · 114–115 · Сдвиг</p></div>
 <footer>
@@ -285,6 +289,6 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <script id="photos" type="application/json">["art/still-0.jpg", "art/still-1.jpg", "art/still-2.jpg", "art/still-3.jpg", "art/still-4.jpg", "art/still-5.jpg", "art/still-6.jpg"]</script>
 
 <script defer src="viewer/hands.js"></script>
-<script defer src="viewer/space.js?v=6.1"></script>
+<script defer src="viewer/space.js?v=6.2"></script>
 
 </body></html>

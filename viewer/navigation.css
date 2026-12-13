@@ -112,7 +112,7 @@ body[data-mode=read] #caption{display:none}
  #readingView{gap:0}
 }
 /* The top camera stays available at every studio width. */
-body:not([data-mode=studio]) #topView,body:not([data-mode=studio]) #rotateView{display:none}
+body:not([data-mode=studio]) #topView,body:not([data-mode=studio]):not([data-mode=orbit]) #rotateView{display:none}
 #topView{gap:6px;padding:0 12px;font-size:13px}
 #topView svg{width:18px}
 #control button.on{box-shadow:0 1px 5px #0001}
@@ -143,3 +143,23 @@ body:not([data-mode=studio]) #topView,body:not([data-mode=studio]) #rotateView{d
 @media(max-width:650px) and (max-height:590px) and (orientation:landscape){
  body[data-mode=studio] #control #rotateView,body[data-mode=studio] #control #minus,body[data-mode=studio] #control #plus{display:none}
 }
+
+body[data-mode=orbit],body[data-mode=orbit] #stage{background:#000}
+body[data-mode=orbit] #vignette,body:not([data-mode=orbit]) #flightTools{display:none}
+#flightTools{position:absolute;top:max(75px,calc(env(safe-area-inset-top) + 57px));left:50%;transform:translateX(-50%);z-index:2;max-width:calc(100vw - 14px);gap:1px}
+#flightTools button{font-size:13px;min-height:31px;padding:0 12px}
+#circle:before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.4}
+#circle.on:before{background:#d43019;opacity:1}
+body[data-mode=orbit] #caption{pointer-events:none}
+@media(max-width:860px) and (min-height:591px){#flightTools{top:max(123px,calc(env(safe-area-inset-top) + 107px))}}
+@media(max-height:590px) and (orientation:landscape){#flightTools{top:54px}#flightTools button{min-height:25px}}
+@media(max-width:535px){
+ #flightTools button{padding:0 7px;font-size:12px;letter-spacing:-.2px}
+ body[data-mode=orbit] #control{gap:0;padding:4px}
+ body[data-mode=orbit] #control .sep{display:none}
+ body[data-mode=orbit] #control button.ico{width:27px}
+ body[data-mode=orbit] #zoom{width:40px;font-size:12px}
+ #circle:before{display:none}
+}
+@media(max-width:400px){body[data-mode=orbit] #control #minus,body[data-mode=orbit] #control #plus{display:none}#flightTools button{padding:0 6px}#flightTools .sep{display:none}}
+@media(max-width:359px){#flightTools button{font-size:11px;padding:0 4px}}
