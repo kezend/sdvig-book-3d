@@ -1,0 +1,353 @@
+import * as T from 'three';
+
+const { PI, sin, cos, exp, max, min, sqrt } = Math;
+const clamp = x => max(0, min(1, +x || 0));
+const white = 0xfffdf8;
+function noiseTexture(w,h,pixel) {
+  const data = new Uint8Array(4*w*h);
+  let seed = 0x03122026;
+  const rand = () => ((seed = (Math.imul(seed,1664525) + 1013904223) >>> 0) / 4294967296);
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+    const i=(x+y*w)*4;
+    const p=pixel(x,y,rand);
+    data[i]=data[i+1]=data[i+2]=min(255,max(0,p)); data[i+3]=255;
+  }
+  const tex = new T.DataTexture(data,w,h,T.RGBAFormat);
+  tex.wrapS=tex.wrapT=T.RepeatWrapping;
+  tex.generateMipmaps=true;
+  tex.magFilter=T.LinearFilter;
+  tex.minFilter=T.LinearMipmapLinearFilter;
+  tex.anisotropy=4; tex.needsUpdate=true;
+  return tex;
+}
+function bindMap(mesh,map) {
+  const m=mesh.material;
+  mesh.material.userData.printLink=map||null;
+  if ((map||null)===m.map) return;
+  if (!!map !== !!m.map) m.needsUpdate=true;
+  m.map=map||null;
+}
+function geometry(coords,ids) {
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(coords,3));
+  g.setIndex(ids); g.computeVertexNormals();
+  return g;
+}
+function changed(g,width,height,side) {
+  // All deforming surfaces are regular strips. Central differences keep the
+  // grazing highlight smooth and avoid rebuilding every triangle's normal.
+  const p=g.attributes.position.array,n=g.attributes.normal.array;
+  for(let j=0;j<height;j++) for(let i=0;i<width;i++) {
+    const k=(j*width+i)*3;
+    const l=i?k-3:k, r=i===width-1?k:k+3;
+    const d=j?k-3*width:k,u=j===height-1?k:k+3*width;
+    const ax=p[r]-p[l],ay=p[r+1]-p[l+1],az=p[r+2]-p[l+2];
+    const bx=p[u]-p[d],by=p[u+1]-p[d+1],bz=p[u+2]-p[d+2];
+    const x=ay*bz-az*by,y=az*bx-ax*bz,z=ax*by-ay*bx;
+    const scale=side/sqrt(max(1e-22,x*x+y*y+z*z));
+    n[k]=x*scale;n[k+1]=y*scale;n[k+2]=z*scale;
+  }
+  g.attributes.position.needsUpdate=g.attributes.normal.needsUpdate=true;
+  g.boundingSphere=null;
+}
+function mesh(parent,name,g,m,cast=true) {
+  const obj = new T.Mesh(g,m);obj.name=name;
+  obj.castShadow=cast; obj.receiveShadow=true;
+  parent.add(obj);return obj;
+}
+
+const tones={'Полотно':0x142544,'Форзац':0xe9e3d0,'Фальц':0x493933,'Картон':0xb19c80,'Срез':0xe8e4d6,'Сгибы':0xf2ebdc,'Край':0xd5cabe,'Проколы':0x4c2014,'Нить':0xcd240b,'Печать':0xf9f5ee};
+function assemble(model,id,parent){
+  const sets=new Map(),boards=[];
+  function material(key,side) {
+    const code=side+'-'+key;
+    if(!sets.has(code))sets.set(code,{key,side,p:[],i:[]});
+    return sets.get(code)
+  }
+  for(const item of model[id]){
+    const side=item.name.startsWith('Левая')?-1:item.name.startsWith('Правая')?1:0;
+    const set=material(item.mat,side),base=set.p.length/3;
+    for(const n of item.p)set.p.push(n);
+    for(const n of item.i)set.i.push(n+base)
+  }
+  // Thread paths are shared with Blender but swept again in the browser, at a
+  // smaller tessellation. Loop crossovers have real thickness and occlusion.
+  const set=material('Нить',0);
+  for(const yarn of model.threadpaths[id]){
+    const path=new T.CatmullRomCurve3(yarn.pts.map(q=>new T.Vector3(...q)),false,'catmullrom',.5);
+    // At normal viewing distance the seam is subpixel. The closed macro
+    // view sweeps three helices around a transported frame like the Cycles yarn.
+    const length=path.getLength(), strands=id==='closed'?3:1;
+    const steps=Math.max(7,Math.ceil(length/(strands===3?.0032:.009)));
+    const frames=path.computeFrenetFrames(steps,false),pts=path.getSpacedPoints(steps);
+    const seg=strands===3?5:7;
+    for(let strand=0;strand<strands;strand++) {
+      const base=set.p.length/3;
+      for(let j=0;j<=steps;j++){
+        const phase=j*length/steps*PI*2/.0164+2*PI*strand/strands;
+        const r=yarn.r*(1+.042*sin(j*.47));
+        const c=strands===3?.47*r:0,d=strands===3?.58*r:r;
+        const at=pts[j],A=frames.normals[j],B=frames.binormals[j];
+        for(let k=0;k<seg;k++){
+          const a=k*2*PI/seg+(strands>1?phase:0);
+          const x=c*cos(phase)+d*cos(a),y=c*sin(phase)+d*sin(a);
+          set.p.push(at.x+x*A.x+y*B.x,at.y+x*A.y+y*B.y,at.z+x*A.z+y*B.z);
+          if(j){
+            const i=base+j*seg+k,l=base+j*seg+(k+1)%seg;
+            set.i.push(i-seg,l-seg,l,i-seg,l,i)
+          }
+        }
+      }
+    }
+
+  }
+  let title;
+  for(const {side,key,p,i} of sets.values()) {
+    const m=new T.MeshStandardMaterial({color:tones[key]||white,roughness:key==='Нить'?.73:.87,side:T.DoubleSide});
+    const geo=geometry(p,i);
+    if(key==='Печать'){
+      const uv=[];for(let j=0;j<p.length;j+=3)uv.push((p[j]-.031)/1.979+.5,p[j+1]/2.846+.5);
+      geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    }
+    const obj=mesh(parent,key,geo,m,true);
+    if(key==='Печать')title=obj;
+    if(side)boards.push({obj,side})
+  }
+  return {boards,title}
+}
+export function makeBinding(model){
+  const group=new T.Group();group.name='Открытый корешок';
+  const {title}=assemble(model,'closed',group);
+  return {group,cover:map=>bindMap(title,map)}
+}
+
+export function makeBook(model) {
+  const group = new T.Group(); group.name='Сдвиг · Блок';
+  const {N,M,left:L,right:R,split}=model, K=(M+1)*(N+1);
+  const {boards}=assemble(model,'bindings',group);
+  const base=model.base,pulp=model.pulp;
+  const paperNoise=noiseTexture(128,128,(x,y,r)=>110+47*r()+10*sin(1.4*x+.32*y)+4*cos(14*y+r()));
+  paperNoise.repeat.set(10,14);
+  function paper(side) {
+    return new T.MeshStandardMaterial({color:white,roughness:.84,side,
+      shadowSide:T.DoubleSide,vertexColors:true,bumpMap:paperNoise,bumpScale:.00081});
+  }
+
+  // Local u runs from sewn edge to fore-edge on both sides. Images on the verso
+  // need a mirrored u, not a mirrored texture shared with an adjacent page.
+  function sheet(s,label,withBack) {
+    const src=s<0?L:R, geo=geometry(src.p,src.i);
+    geo.attributes.position.setUsage(T.DynamicDrawUsage);
+    const uv=new Float32Array(2*K), uvBack=new Float32Array(2*K), rgb=new Float32Array(3*K);
+    for(let k=0;k<K;k++) {
+      const u=(k%(N+1))/N, v=Math.floor(k/(N+1))/M;
+      uv[2*k]=(s<0?1-u:u);uvBack[2*k]=1-uv[2*k];
+      uv[2*k+1]=uvBack[2*k+1]=v;
+      const c=1-.42*exp(-43*u)-.09*exp(-11*u)-.026*Math.pow(u,15);
+      rgb[3*k]=rgb[3*k+1]=rgb[3*k+2]=c;
+    }
+    geo.setAttribute('color',new T.BufferAttribute(rgb,3));
+    geo.setAttribute('uv',new T.BufferAttribute(uv,2));
+    const face=mesh(group,label,geo,paper(T.FrontSide));
+    const obj={s,geo,face};face.material.userData.paper=true;
+    if(withBack) {
+      const b=new T.BufferGeometry();
+      b.setIndex(geo.getIndex());
+      for(const name of ['position','normal','color']) b.setAttribute(name,geo.attributes[name]);
+      b.setAttribute('uv',new T.BufferAttribute(uvBack,2));
+      obj.verso=mesh(group,label+' · оборот',b,paper(T.BackSide),false);
+      face.material.userData.back={value:null};obj.verso.material.userData.back={value:null};
+      obj.verso.material.userData.paper=true;
+    }
+    return obj;
+  }
+  const left=sheet(-1,'Левая страница',true),right=sheet(1,'Правая страница',true);
+  const underL=sheet(-1,'Левый блок',false),underR=sheet(1,'Правый блок',false);
+  const fly=sheet(1,'Перелистывание',true);
+  function ink(sheet,face,back){
+    bindMap(sheet.face,face);bindMap(sheet.verso,back);
+    sheet.face.material.userData.back.value=back||null;
+    sheet.verso.material.userData.back.value=face||null;
+  }
+  const pageTargets=[left.face,right.face,left.verso,right.verso];
+  const path=[];
+  for(let i=0;i<N;i++)path.push(i);
+  for(let j=0;j<M;j++)path.push(j*(N+1)+N);
+  for(let i=N;i>=0;i--)path.push(M*(N+1)+i);
+  const row=path.length, layers=37;
+  const stripe=noiseTexture(128,512,(x,y,r)=>{
+    const n=y>>3;
+    return [139,179,231,246,239,223,204,150][y%8]+10*(r()-.5)+10*sin(n*2.455)+3*cos(.5*x+n);
+  });
+  function cutEdge(s) {
+    const p=new Float32Array(3*row*(layers+1));
+    const uv=new Float32Array(2*row*(layers+1)), ids=[];
+    for(let j=0;j<=layers;j++)for(let i=0;i<row;i++) {
+      const k=j*row+i;uv[2*k]=i/(row-1)*7;uv[2*k+1]=1-j/layers;
+      if(j<layers&&i<row-1){
+        if(s>0)ids.push(k,k+1,k+1+row,k,k+1+row,k+row);
+        else ids.push(k,k+1+row,k+1,k,k+row,k+1+row);
+      }
+    }
+    const g=geometry(p,ids);g.setAttribute('uv',new T.BufferAttribute(uv,2));
+    const map=stripe.clone();map.needsUpdate=true;
+    const m=new T.MeshStandardMaterial({map,color:0xf1edde,roughness:.8});
+    mesh(group,'Срез листов',g,m);
+    return {g,map,s};
+  }
+  const edges=[cutEdge(-1),cutEdge(1)];
+  let f,angle,C,S,bend;
+  // Adjust the Blender profile for the growing and shrinking piles. A small
+  // fixed base remains at the sewn edge even on the first and last spread.
+  const zR=new Float32Array(K),zL=new Float32Array(K);
+  function heights() {
+    const last=N+1;
+    for(let i=0;i<=N;i++) {
+      const u=i/N;
+      const d=(f-split)*pulp*(1-exp(-10*u));
+      const rise=bend*.098*sin(PI*u)*(1.25-.65*u);
+      const hinge=C+(1-C)*exp(-12*u);
+      for(let k=i;k<K;k+=last) {
+        zR[k]=base+(R.p[k*3+2]-base-d+rise)*hinge;
+        zL[k]=base+(L.p[k*3+2]-base+d+rise)*hinge;
+      }
+    }
+  }
+  function edgeShape({g,map,s}) {
+    const p=g.attributes.position.array, z=s<0?zL:zR;
+    map.repeat.y=max(1,Math.round((s<0?f:1-f)*63))/64;
+    for(let j=0;j<=layers;j++) {
+      const t=j/layers;
+      const flare=(.0025*sin(18*t)+.002*sin(42*t)+.012+.0014*cos(t*138))*(1-t)*min(1,.5+2*(s<0?f:1-f));
+      const ox=.116*(1-t);
+      for(let i=0;i<row;i++){
+        const k=path[i],idx=3*(j*row+i),x=R.p[k*3],y=R.p[k*3+1];
+        const u=(k%(N+1))/N;
+        p[idx]=s*((x+ox*exp(-8*u))*C+x*.57*flare);
+        p[idx+1]=y*(1+flare*.052+.00036*sin(t*42+x*3)*(1-t));
+        const loose=min(.55*(z[k]-base),.004*(1-exp(-4*x))+.014*u**4);
+        p[idx+2]=base+S*(x+ox*exp(-8*u))+t*(z[k]-base)+(t**5-t)*loose;
+      }
+    }
+    changed(g,row,layers+1,s);
+  }
+  // Resample the Blender simulation in time and across the fibres. The returning
+  // leaf starts from the other side, so we mirror the lag as well as the path.
+  const delayField=new Float32Array(17*9);
+  let backwards=false, suction=0, flexibility=1;
+  function elasticFrame(t) {
+    if(!model.elastic)return;
+    const k=Math.acos(1-2*(backwards?1-t:t))*48/PI;
+    const a=Math.min(47,Math.floor(k)),w=k-a;
+    const x=model.elastic[a],y=model.elastic[a+1],sign=backwards?-1:1;
+    for(let n=0;n<153;n++)delayField[n]=sign*(x[n]+w*(y[n]-x[n]));
+  }
+  function delay(u,v) {
+    const x=u*16,y=v*8,i=Math.min(15,x|0),j=Math.min(7,y|0),a=x-i,b=y-j,k=j*17+i;
+    const f=delayField;
+    return (f[k]*(1-a)+f[k+1]*a)*(1-b)+(f[k+17]*(1-a)+f[k+18]*a)*b;
+  }
+
+  function shape({s,geo,verso},t,fold,upper,isFly,offset) {
+    const p=geo.attributes.position.array;
+    const h=sin(PI*t),a=PI*t,upperSign=upper?1:-1;
+    if(isFly){fold*=Math.abs(cos(a));elasticFrame(t)}
+    const length=.66*sqrt(fold),radius=.052;
+    const limit=PI*.952*Math.pow(fold,.53);
+    for(let j=0;j<=M;j++) {
+      const v=j/M;
+      let X=0,Z=0,ang=0;
+      for(let i=0;i<=N;i++) {
+        const k=i+j*(N+1),n=k*3,u=i/N;
+        let x=R.p[n], y=R.p[n+1], rise=0;
+        const d=(x+upperSign*y-3.371+length)*Math.SQRT1_2;
+        if(fold>0&&d>0){
+          const b=min(limit,d/radius),tail=max(0,d-radius*b);
+          const moved=(radius*sin(b)+tail*cos(b)-d)*Math.SQRT1_2;
+          x+=moved;y+=upperSign*moved;rise=radius*(1-cos(b))+tail*sin(b);
+        }
+        if(isFly){
+          if(!i){
+            X=x*C*(1-2*t);Z=(zR[k]*(1-t)+zL[k]*t)+x*S;ang=angle
+          }else{
+            // Cross sections retain their arc length. The binding fixes the
+            // derivative at the fold, the hand raises the lower corner first.
+            const raw=R.p[n]-R.p[n-3],mid=u-.5/N;
+            const sr=(zR[k]-zR[k-1])/raw+S,sl=(zL[k]-zL[k-1])/raw+S;
+            const ar=Math.atan2(sr,C),al=PI-Math.atan2(sl,C);
+            const bend=h*((1.67*cos(a)+.94)*(mid-.44)+.37*sin(PI*(1.45*mid-.48*t))-.17);
+            const lag=h*(.18+.31*mid)*(.61-v)+.095*h*sin(3*a+1.4*mid);
+            const ripple=.062*h*mid**3*sin(6*a+3*v+2*mid);
+            ang=ar*(1-t)+al*t+flexibility*(.81*bend+.68*lag+ripple+delay(mid,v)*(.24+.76*mid))*(1-exp(-8*mid))*(1-.48*angle);
+            ang=Math.max(ar,Math.min(al,ang));
+            const step=raw*((1-t)*sqrt(C*C+sr*sr)+t*sqrt(C*C+sl*sl));
+            X+=step*cos(ang);Z+=step*sin(ang)
+          }
+          const twist=angle+(PI-2*angle)*t,delta=x-R.p[n];
+          if(t>.5)rise=-rise;
+          p[n]=X+delta*cos(twist)-rise*sin(twist);
+          p[n+1]=y+.062*h*u**1.65*(.49+v*.44)+.022*sin(2*a)*u*u;
+          p[n+2]=Z+delta*sin(twist)+rise*cos(twist)+offset;
+        }else{
+          if(!offset&&s===(backwards?-1:1)&&suction){
+            const free=1-v;
+            rise+=suction*(.078*u**4*free**3+.015*u**3*free);
+            x-=suction*.0031*u**4*free**4
+          }
+          p[n]=s*(x*C-rise*S);
+          p[n+1]=y;
+          p[n+2]=(s<0?zL[k]:zR[k])+x*S+rise*C+offset;
+        }
+      }
+    }
+    changed(geo,N+1,M+1,s);
+    if(verso)verso.geometry.boundingSphere=null;
+  }
+
+  let prev={};
+  function update(o) {
+    const nextF=clamp(o.fraction),nextOpen=clamp(o.open),nextBend=clamp(o.curve);
+    const rebuild=f!==nextF||prev.open!==nextOpen||bend!==nextBend;
+    const fl=clamp(o.foldL),fr=clamp(o.foldR),turning=o.turn!=null;
+    f=nextF;bend=nextBend;angle=.47*nextOpen;C=cos(angle);S=sin(angle);
+    backwards=o.direction===-1;flexibility=.36+clamp(o.flexLeaf??.64);
+    const p=turning?(backwards?1-o.turn:o.turn):0;
+    const last=suction;
+    suction=turning?flexibility*(Math.min(1,p*17)*Math.exp(-((p-.105)**2)/.0067)+.15*Math.exp(-((p-.29)**2)/.0012)):0;
+    if(rebuild) {
+      for(const {obj,side} of boards) {
+        obj.rotation.y=-side*angle;
+        obj.position.set(side*base*S,0,base*(1-C));
+      }
+      heights(); edges.forEach(edgeShape);
+    }
+    for(const [page,under,fold,upper,was,wasUpper,face,back,below,t] of [
+      [left,underL,fl,!!o.upperL,prev.l,prev.ul,o.left,o.leftBack,o.leftUnder,1],
+      [right,underR,fr,!!o.upperR,prev.r,prev.ur,o.right,o.rightBack,o.rightUnder,0]
+    ]) {
+      ink(page,face,back);
+      if(rebuild||last!==suction||fold!==was||upper!==wasUpper) shape(page,t,fold,upper,false,0);
+      under.face.visible=fold>0;
+      if(fold>0) {
+        bindMap(under.face,below);
+        if(rebuild||!was)shape(under,t,0,false,false,-.0035);
+      }
+    }
+    fly.face.visible=fly.verso.visible=turning;
+    if(turning) {
+      ink(fly,o.front,o.back);
+      shape(fly,clamp(o.turn),clamp(o.turnFold),!!o.turnUpper,true,.00195);
+    }
+    prev={open:nextOpen,l:fl,r:fr,ul:!!o.upperL,ur:!!o.upperR};
+  }
+  function hit(raycaster) {
+    group.updateWorldMatrix(true,true);
+    const h=raycaster.intersectObjects(pageTargets,false)[0];
+    if(!h)return null;
+    const side=h.object===left.face||h.object===left.verso?-1:1;
+    let u=side<0?1-h.uv.x:h.uv.x;
+    if(h.object===left.verso||h.object===right.verso)u=1-u;
+    return {side,u,v:h.uv.y,point:h.point};
+  }
+  return {group,update,hit};
+}
