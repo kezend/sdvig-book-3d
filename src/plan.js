@@ -14,7 +14,7 @@ export function flatplan({pages,fit,open,changed,close}){
   if(model.pdf)a.removeAttribute('href'),a.tabIndex=0,a.setAttribute('role','button');
   a.onclick=e=>{
    if(!model.pdf&&(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey))return;
-   e.preventDefault();open(route);
+   e.preventDefault();current=route.page;changed(current,individual);open(route);
   };
   if(model.pdf)a.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();a.click()}};
   return a;
@@ -22,9 +22,10 @@ export function flatplan({pages,fit,open,changed,close}){
  function size(){
   const compact=innerWidth<610, width=innerWidth-2*parseFloat(getComputedStyle(scroll).paddingLeft);
   const w=compact?(individual?4:2):Math.max(2,Math.floor((width+14)/(individual?121:195)));
-  const columns=Math.min(individual?20:12,Math.max(individual?2:1,w-scale*(individual?2:1)));
+  const limit=Math.max(individual?2:1,Math.min(individual?20:12,Math.floor(width/(individual?72:112))));
+  const columns=Math.min(limit,Math.max(individual?2:1,w-scale*(individual?2:1)));
   grid.style.setProperty('--cols',columns);
-  $('fpMinus').disabled=scale<=-2||columns>=(individual?20:12);
+  $('fpMinus').disabled=scale<=-2||columns>=limit;
   $('fpPlus').disabled=columns<=(individual?2:1);
  }
  function focus(p,center=true){

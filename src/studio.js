@@ -73,7 +73,9 @@ export function studio(el,model,invalidate=()=>{}){
    im.decode().then(()=>{tex.needsUpdate=true;invalidate()}).catch(()=>{});
    fibre[name]=tex
  }
- const paperBump=fibre.pulp.clone();paperBump.repeat.set(4.18,5.852);
+ const paperBump=new T.Texture(fibre.pulp.image);
+ paperBump.wrapS=paperBump.wrapT=T.RepeatWrapping;
+ paperBump.anisotropy=6;paperBump.repeat.set(4.18,5.852);
  if(fibre.pulp.image.complete)paperBump.needsUpdate=true;
  else fibre.pulp.image.decode().then(()=>{paperBump.needsUpdate=true;invalidate()}).catch(()=>{});
  const patch=(obj,ground=false)=>{

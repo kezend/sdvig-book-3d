@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {hashFor,parseHash,planRows,spreadAt} from '../src/routes.mjs';
+import {hashFor,parseHash,planRows,spreadAt,chapters} from '../src/routes.mjs';
 import {existsSync} from 'node:fs';
 test('125 original pages and small images in 63 consecutive layouts',()=>{
  const rows=planRows(125);
@@ -39,4 +39,10 @@ test('flatplans with a separate title and with PDF spreads',()=>{
  assert.deepEqual(planRows(4,false,'mixed'),[[1],[2,3],[4]]);
  assert.deepEqual(planRows(4,false,true),[[1,2],[3,4]]);
  assert.deepEqual(planRows(4,true,true),[[1],[2],[3],[4]]);
+});
+
+test('contents navigation matches the printed book',()=>{
+ assert.deepEqual(chapters.slice(2).map(([p])=>p),[3,5,7,9,11,13,21,30,41,49,59,60,61,67,77,89,99,110,111,114,117,121]);
+ assert.equal(parseHash('#contents').page,2);
+ assert.equal(parseHash('#contents').one,true);
 });

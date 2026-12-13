@@ -172,14 +172,14 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 @media(max-width:860px){#snap{bottom:115px}#snap h2,#snap p{display:none}}
 @media(max-height:560px){#snap{left:12px;bottom:54px}#snap h2,#snap p{display:none}#startMovie{margin:0;font-size:13px}}
 </style>
-<link rel="stylesheet" href="viewer/navigation.css">
+<link rel="stylesheet" href="viewer/navigation.css?v=5.1">
 </head>
 <body data-mode="studio">
 <div id="scene">
 <div id="stage"></div>
 <div id="flat" hidden><div></div></div>
 <img id="shot" alt="Студийный рендер в Blender" hidden>
-<div id="vignette"></div><div id="touch"></div>
+<div id="vignette"></div><div id="touch"><nav id="toc" hidden aria-label="Содержание книги"></nav></div>
 </div>
 <div id="hud">
 <header>
@@ -199,7 +199,7 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <div id="caption"></div>
 <div id="snap" hidden><button id="startMovie" class="pill"><svg viewBox="0 0 24 24"><path d="M7 4L20 12 7 20Z" fill="currentColor"/></svg>Смотреть ролик</button><h2></h2><p>Blender Cycles · 114–115 · Сдвиг</p></div>
 <footer>
-<div id="readingView" class="pill" aria-label="Вид чтения"><button data-view="one" data-i="page" title="Одна страница"><span>Страница</span></button><button data-view="pair" data-i="read" title="Разворот"><span>Разворот</span></button></div>
+<div id="readingView" class="pill" aria-label="Вид чтения"><button id="contents" data-i="list" title="Содержание книги"></button><button data-view="one" data-i="page" title="Одна страница"><span>Страница</span></button><button data-view="pair" data-i="read" title="Разворот"><span>Разворот</span></button></div>
 <div id="lights" class="pill"><span id="lit"></span>
 <button data-light="4" data-detail title="Шов"><i></i></button>
 <button data-light="6" data-detail title="Лён · 116–117"><i></i></button>
@@ -211,7 +211,7 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 </div>
 <div class="pill" id="inspect">
 <button data-closeup="case" class="on">Обложка</button><button data-closeup="seam">Шов</button><button data-closeup="macro" title="Рассмотреть нить и сгибы">Макро</button><button data-closeup="top">Сверху</button>
-<button id="openbook" class="white">Открыть книгу<svg viewBox="0 0 24 24"><path d="M3 12h18m-8-8 8 8-8 8"/></svg></button>
+<button id="openbook" class="white" aria-label="Открыть книгу"><span>Открыть<span class="long"> книгу</span></span><svg viewBox="0 0 24 24"><path d="M3 12h18m-8-8 8 8-8 8"/></svg></button>
 </div>
 <div id="progress"><input id="scrub" aria-label="Выбрать страницу" type="range" min="1" max="125" value="114">
 <div id="nav" class="pill"><button id="gallerybtn" class="ico" data-i="grid" title="Флэтплан · G"></button><div class="sep"></div><button id="prev" class="ico" data-i="left" title="Назад"></button><button id="number" title="Перейти к странице">114 – 115</button><button id="next" class="ico" data-i="right" title="Дальше"></button><div class="sep"></div><button id="play" class="ico" title="Автопоказ" data-i="play"></button></div>
@@ -283,6 +283,6 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <script id="photos" type="application/json">["art/still-0.jpg", "art/still-1.jpg", "art/still-2.jpg", "art/still-3.jpg", "art/still-4.jpg", "art/still-5.jpg", "art/still-6.jpg"]</script>
 
 <script defer src="viewer/hands.js"></script>
-<script defer src="viewer/space.js"></script>
+<script defer src="viewer/space.js?v=5.1"></script>
 
 </body></html>

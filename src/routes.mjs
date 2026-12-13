@@ -1,13 +1,13 @@
 // Public URLs are relative to the document, including under a Pages project path.
 export const slug = {read:'reading',studio:'studio',spine:'binding',orbit:'flight',shot:'frames',plan:'flatplan'};
 export const names = {read:'Чтение',studio:'Студия',spine:'Переплёт',orbit:'Полёт',shot:'Кадры',plan:'Флэтплан'};
-const aliases = {read:'read',page:'read',spread:'read',spine:'spine',orbit:'orbit',shot:'shot',gallery:'plan',plan:'plan',
+const aliases = {read:'read',page:'read',spread:'read',spine:'spine',orbit:'orbit',shot:'shot',gallery:'plan',plan:'plan',contents:'read',toc:'read',
  ...Object.fromEntries(Object.entries(slug).map(([k,v])=>[v,k]))};
 export const chapters = [
- [1,'Титул'],[2,'Содержание'],[3,'Введение'],[11,'Генеративный дизайн'],[13,'Композиция по правилам'],
+ [1,'Титул'],[2,'Содержание'],[3,'Введение'],[5,'Материал, источники и структура'],[7,'Что проектируется при генерации'],[9,'Сравнение изменений формы'],[11,'Генеративный дизайн'],[13,'Композиция по правилам'],
  [21,'Алгоритмическая графика'],[30,'Параметры и процедуры'],[41,'Внешние данные'],[49,'Машинное обучение'],
- [60,'Генеративность в типографике'],[61,'Повторение и случайность'],[67,'Параметры букв'],[77,'Модули и текст'],
- [89,'Участие читателя'],[99,'Нейросети и знаки'],[111,'Итоговые выводы'],[114,'Визуальный итог'],
+ [59,'Выводы по второй главе'],[60,'Генеративность в типографике'],[61,'Повторение и случайность'],[67,'Параметры букв'],[77,'Модули и текст'],
+ [89,'Участие читателя'],[99,'Нейросети и знаки'],[110,'Выводы по третьей главе'],[111,'Итоговые выводы'],[114,'Визуальный итог'],
  [117,'Текстовые источники'],[121,'Источники изображений']
 ];
 export function spreadAt(p,count,split=false){
@@ -42,9 +42,9 @@ export function parseHash(hash,count=125,narrow=false){
  const mode=Object.hasOwn(aliases,name)?aliases[name]:'studio';
  const opts=new URLSearchParams(query), value=tail||segment||opts.get('page')||'';
  const bounded=(v,max,defaultValue)=>/^\d+$/.test(v)?Math.min(max,Math.max(1,Number(v))):Math.min(defaultValue,max);
- const page=bounded(value.split(/[-–]/)[0],count,['plan','read'].includes(mode)?1:114);
+ const page=name==='contents'||name==='toc'?Math.min(count,2):bounded(value.split(/[-–]/)[0],count,['plan','read'].includes(mode)?1:114);
  const pair=name==='spread'||segment==='spread'||/^[0-9]+[-–][0-9]+$/.test(value)||opts.get('view')==='spread';
- const one=mode==='read'?!pair&&(!!value||name==='page'||narrow):narrow;
+ const one=mode==='read'?!pair&&(!!value||name==='page'||name==='toc'||name==='contents'||narrow):narrow;
  const look=mode==='shot'?bounded(segment,7,2)-1:bounded(opts.get('light'),4,2)-1;
  const focus=['case','seam','macro','top'].includes(segment)?segment:'case';
  return {mode,page:mode==='shot'||mode==='spine'?Math.min(count,114):page,one,look,focus,individual:opts.get('view')==='pages'};
