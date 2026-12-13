@@ -8,31 +8,43 @@ export function areaShadow(compact){
  const start=block.indexOf('#if defined( SHADOWMAP_TYPE_PCF )');
  const end=block.indexOf('#elif defined( SHADOWMAP_TYPE_PCF_SOFT )',start);
  if(start<0||end<0)return block;
- const taps=compact?14:26;
+ const probes=compact?10:14,taps=compact?16:28;
  return block.slice(0,start)+`#if defined( SHADOWMAP_TYPE_PCF )
   vec2 uv=shadowCoord.xy,texel=1./shadowMapSize;
   float z=shadowCoord.z;
   mat2 spin=mat2(-.73736888,.67549029,-.67549029,-.73736888);
-  vec2 disk=vec2(.173,.985);
-  float totalGap=0.,blockers=0.;
-  // 19.95 world units of depth over a 7.3-unit wide orthographic image.
-  for(int i=0;i<7;i++){
-   vec2 delta=disk*texel*(.75+float(i)*1.28);
-   float dz=z-unpackRGBAToDepth(texture2D(shadowMap,uv+delta));
-   float blocked=step(.00034+length(delta)*.38,dz);
-   blockers+=blocked;totalGap+=blocked*dz;
-   disk=spin*disk;
-  }
-  float separation=totalGap/max(1.,blockers);
-  float radius=clamp(.92+shadowRadius*separation*.122*shadowMapSize.x,.92,.034*shadowMapSize.x);
-  // A fixed, fine rotation avoids concentric bands without temporal shimmer.
+  // Project each offset back to the local receiver plane. Without this
+  // correction a large light makes a grazing sheet shadow itself.
+  vec3 dx=dFdx(shadowCoord.xyz),dy=dFdy(shadowCoord.xyz);
+  float det=dx.x*dy.y-dx.y*dy.x;
+  vec2 slope=vec2(dx.z*dy.y-dy.z*dx.y,dy.z*dx.x-dx.z*dy.x);
+  slope=clamp(slope*sign(det)/max(abs(det),1.e-14),vec2(-1.25),vec2(1.25));
   float angle=6.283185*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.0058388))));
-  disk=vec2(cos(angle),sin(angle));
+  vec2 seed=vec2(cos(angle),sin(angle)),disk=seed;
+  // Search across the entire projected light, including its lit side. A
+  // quadratic spiral keeps the close contacts between pages well sampled.
+  float cone=.161*shadowRadius;
+  float limit=.014*shadowRadius;
+  float gapSum=0.,weightSum=0.;
+  for(int i=0;i<${probes};i++){
+    float t=(float(i)+.45)/${probes}.;
+    float reach=.66*texel.x+limit*t*t;
+    vec2 delta=disk*reach;
+    float dz=z+dot(slope,delta)-unpackRGBAToDepth(texture2D(shadowMap,uv+delta));
+    float weight=smoothstep(.50,1.15,cone*dz/reach)*step(.00018,dz);
+    gapSum+=weight*dz;weightSum+=weight;
+    disk=spin*disk;
+  }
+  float separation=gapSum/max(.0001,weightSum);
+  float radius=min(limit,.93*texel.x+cone*separation);
+  disk=vec2(-seed.y,seed.x);
   shadow=0.;
   for(int i=0;i<${taps};i++){
-   vec2 delta=disk*texel*radius*sqrt((float(i)+.5)/${taps}.);
-   shadow+=texture2DCompare(shadowMap,uv+delta,z-length(delta)*.29);
-   disk=spin*disk;
+    float t=(float(i)+.5)/${taps}.;
+    vec2 delta=disk*radius*sqrt(t);
+    float depth=z+dot(slope,delta)-.038*length(delta);
+    shadow+=(1.5-t)*texture2DCompare(shadowMap,uv+delta,depth);
+    disk=spin*disk;
   }
   shadow/=${taps}.;
  `+block.slice(end);

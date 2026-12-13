@@ -153,8 +153,21 @@ export function studio(el,model,invalidate=()=>{}){
        outgoingLight+=incoming*vec3(.055,.048,.034)*(1.-foot)*brightness;
      `]:[]),
      ...(slips?['outgoingLight*=vec3(.78,.75,.71);']:[]),
-     ...(seam?['float stitchAO=texture2D(stitchMap,vec2(worldSheet.y/2.8+.5,worldSheet.z/.18)).r;outgoingLight*=mix(1.,stitchAO,caseMode*(1.-smoothstep(-.997,-.966,worldSheet.x)));']:[]),
-     ...(yarn?['float pile=pow(1.-abs(dot(normal,normalize(vViewPosition))),2.);outgoingLight=outgoingLight*vec3(1.18,.88,.79)*(1.+.21*tooth)+vec3(.15,.032,.014)*pile*brightness;']:[]),
+     ...(seam?[`
+       // Eight gatherings are separated by recessed folds. The atlas follows
+       // the actual sewing holes and the occlusion fades on the end caps.
+       float stitchAO=texture2D(stitchMap,vec2(worldSheet.y/2.8+.5,worldSheet.z/.18)).r;
+       float depth=caseMode*(1.-smoothstep(-.997,-.966,worldSheet.x));
+       float fold=(worldSheet.z-.031)/.01435;
+       float groove=pow(.5+.5*cos(fold*6.283185),4.)*(1.-smoothstep(.3,.95,fwidth(fold)));
+       outgoingLight*=mix(vec3(1.),stitchAO*(vec3(1.)-vec3(.22,.26,.29)*groove),depth);
+     `]:[]),
+     ...(yarn?[`
+       float pile=pow(1.-abs(dot(normal,normalize(vViewPosition))),2.);
+       float loose=fineFibre(floor((worldSheet.yz+worldSheet.xx*.43)*vec2(1870.,2640.)));
+       outgoingLight*=vec3(1.21,.94,.83)*(.87+.26*loose);
+       outgoingLight+=vec3(.175,.043,.021)*pile*brightness*(.7+.6*loose);
+     `]:[]),
      ...(cloth?['float weave=texture2D(surfaceTex,(worldSheet.xy+worldSheet.zz)*1.6).r;outgoingLight*=.62+.87*weave;']:[])
     ]),
     'outgoingLight=shoulder(outgoingLight);',

@@ -73,28 +73,36 @@ function assemble(model,id,parent){
   // Thread paths are shared with Blender but swept again in the browser, at a
   // smaller tessellation. Loop crossovers have real thickness and occlusion.
   const set=material('Нить',0);
+  set.shading=[];
   for(const yarn of model.threadpaths[id]){
     const path=new T.CatmullRomCurve3(yarn.pts.map(q=>new T.Vector3(...q)),false,'catmullrom',.5);
     // At normal viewing distance the seam is subpixel. The closed macro
     // view sweeps three helices around a transported frame like the Cycles yarn.
     const length=path.getLength(), strands=id==='closed'?3:1;
-    const steps=Math.max(7,Math.ceil(length/(strands===3?.0032:.009)));
+    const steps=Math.max(7,Math.ceil(length/(strands===3?.00205:.009)));
     const frames=path.computeFrenetFrames(steps,false),pts=path.getSpacedPoints(steps);
-    const seg=strands===3?5:7;
+    const seg=strands===3?6:7;
     for(let strand=0;strand<strands;strand++) {
       const base=set.p.length/3;
       for(let j=0;j<=steps;j++){
-        const phase=j*length/steps*PI*2/.0164+2*PI*strand/strands;
-        const r=yarn.r*(1+.042*sin(j*.47));
+        const t=j*length/steps;
+        const phase=t*PI*2/.0164+2*PI*strand/strands+.082*sin(t*136);
+        const r=yarn.r*(1+.036*sin(t*184)+.017*sin(t*563));
+        const dye=.962+.045*cos(4.1*strand+.7)+.026*sin(t*97+strand);
         const c=strands===3?.47*r:0,d=strands===3?.58*r:r;
         const at=pts[j],A=frames.normals[j],B=frames.binormals[j];
         for(let k=0;k<seg;k++){
           const a=k*2*PI/seg+(strands>1?phase:0);
           const x=c*cos(phase)+d*cos(a),y=c*sin(phase)+d*sin(a);
           set.p.push(at.x+x*A.x+y*B.x,at.y+x*A.y+y*B.y,at.z+x*A.z+y*B.z);
+          const ao=strands===3?.76+.24*cos(a-phase):1;
+          const level=ao*dye;
+          set.shading.push(level,level*(1+.07*sin(strand*2)),level);
           if(j){
             const i=base+j*seg+k,l=base+j*seg+(k+1)%seg;
-            set.i.push(i-seg,l-seg,l,i-seg,l,i)
+            // The short diagonal follows the twist instead of cutting
+            // through the next ring, which facets the cotton on closeups.
+            set.i.push(i-seg,l-seg,i,l-seg,l,i)
           }
         }
       }
@@ -102,9 +110,12 @@ function assemble(model,id,parent){
 
   }
   let title;
-  for(const {side,key,p,i} of sets.values()) {
+  for(const {side,key,p,i,shading} of sets.values()) {
     const m=new T.MeshStandardMaterial({color:tones[key]||white,roughness:key==='Нить'?.73:.87,side:T.DoubleSide});
     const geo=geometry(p,i);
+    if(shading){
+      geo.setAttribute('color',new T.Float32BufferAttribute(shading,3));m.vertexColors=true
+    }
     if(key==='Печать'){
       const uv=[];for(let j=0;j<p.length;j+=3)uv.push((p[j]-.031)/1.979+.5,p[j+1]/2.846+.5);
       geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));

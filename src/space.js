@@ -233,8 +233,20 @@ function overhead(){
  recordRoute()
 }
 function openFromCover(){setMode('studio',false,focusKey==='top')}
+// A quick swipe while the overhead button is animating must use the
+// selected camera for both picking and rendering, never an in-between pose.
+function settleCamera(){
+ if(!dolly)return;
+ if(mode==='studio'||mode==='spine'&&focusKey==='top'){
+  if(mode==='spine')view={...dolly.to};
+  ({yaw,tilt,panX,panY,zoom}=dolly.to);
+  $('zoom').textContent=Math.round(zoom*100)+'%';
+  transform()
+ }
+ dolly=null
+}
 function zoomTo(z,x=innerWidth/2,y=innerHeight/2){
- dolly=null;
+ if(dolly){const factor=z/zoom;settleCamera();z=zoom*factor}
  const q=clamp(z,.55,6),ratio=q/zoom;
  panX=panX*ratio+(x-innerWidth/2)*(1-ratio);panY=panY*ratio+(y-innerHeight/2)*(1-ratio);
  if(q<=1){panX=0;panY=0}
@@ -628,7 +640,7 @@ surface.oncontextmenu=e=>e.preventDefault();
 surface.onpointerdown=e=>{
  if(paused||busy||routing||playing&&!playing.held)return;
  const x=e.clientX,y=e.clientY;
- dolly=null;const link=e.target?.closest?.('#toc a');if(link)link.moved=false;
+ settleCamera();const link=e.target?.closest?.('#toc a');if(link)link.moved=false;
  (link||surface).setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x,y});
  if(pointers.size===2){
   if(playing?.held){playing=null;sync()}
