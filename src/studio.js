@@ -60,31 +60,35 @@ export function studio(el,model,invalidate=()=>{}){
  // The ground maps contain no book or shadows cast by the book.
  const maps=[],ref={value:new T.Vector3(1,1,1)},lift={value:0},binding={value:0},sun={value:new T.Vector2()},gain={value:1};
  const surf={value:null},flux={value:null},backdrop={value:new T.Color()},travel={value:0};
- for(const [name,slots] of [['surface',surf],['flux',flux]]){
+ const lighting=Array.from({length:4},()=>[]);
+ for(const name of ['surface','flux']){
   for(let i=0;i<4;i++){
    const im=new Image(),tex=new T.Texture(im);
    im.src=model.maps[name][i];
    tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
-   im.decode().then(()=>{tex.needsUpdate=true;invalidate()}).catch(()=>{});
+   lighting[i].push(im.decode().then(()=>{tex.needsUpdate=true;invalidate()}).catch(()=>{}));
    if(!maps[i])maps[i]={};
    maps[i][name]=tex
   }
  }
  // Identical height fields to the Blender shaders. Texture follows UVs
  // when a sheet bends. Trilinear minification prevents sparkling in motion.
- const fibre={},flaxAmount={value:0};
+ const fibre={},flaxAmount={value:0},materials=[];
  for(const name of ['linen','pulp']){
    const im=new Image(),tex=new T.Texture(im);
    tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=6;
    im.src=model.surface3[name];
-   im.decode().then(()=>{tex.needsUpdate=true;invalidate()}).catch(()=>{});
+   materials.push(im.decode().then(()=>{tex.needsUpdate=true;invalidate()}).catch(()=>{}));
    fibre[name]=tex
  }
- const paperBump=new T.Texture(fibre.pulp.image);
- paperBump.wrapS=paperBump.wrapT=T.RepeatWrapping;
- paperBump.anisotropy=6;paperBump.repeat.set(4.18,5.852);
- if(fibre.pulp.image.complete)paperBump.needsUpdate=true;
- else fibre.pulp.image.decode().then(()=>{paperBump.needsUpdate=true;invalidate()}).catch(()=>{});
+ // Texture.clone() schedules an upload immediately, even when the image
+ // hasn't arrived yet. Keep the two UV scales independent until decode.
+ const paperBump=new T.Texture(fibre.pulp.image),clothBump=new T.Texture(fibre.linen.image);
+ for(const tex of [paperBump,clothBump]){
+  tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=6;
+  materials.push(tex.image.decode().then(()=>{tex.needsUpdate=true;invalidate()}).catch(()=>{}))
+ }
+ paperBump.repeat.set(4.18,5.852);
  const patch=(obj,ground=false)=>{
   const mat=obj.material;
   const paper=!!mat.userData.paper;
@@ -101,8 +105,7 @@ export function studio(el,model,invalidate=()=>{}){
   if(paper)mat.roughness=.77;
   if(paper||cap){mat.bumpMap=paperBump;mat.bumpScale=cap?.032:.019}
   if(cloth){
-    mat.bumpMap=fibre.linen.clone();mat.bumpMap.repeat.set(1,1);
-    fibre.linen.image.decode().then(()=>{mat.bumpMap.needsUpdate=true;invalidate()}).catch(()=>{});
+    mat.bumpMap=clothBump;
     mat.bumpScale=.024;mat.roughness=.81;
   }
   const target=ground?'ground':yarn?'cotton':cloth?'case':paper?(hasBack?(moving?'turn':'leaf'):'under'):cap?'cover':seam?'fold':edges?'edges':slips?'slip':'board';
@@ -198,6 +201,7 @@ export function studio(el,model,invalidate=()=>{}){
  let field=null,currentLight=looks[1],lastShut=0;
  el.appendChild(renderer.domElement);
  const api={
+  ready:i=>Promise.all([...materials,...(lighting[i]||lighting[1])]),
   mount(rows,images){
    field?.dispose();
    field=scatter(rows,images);field.group.visible=false;scene.add(field.group)

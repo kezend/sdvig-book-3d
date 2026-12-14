@@ -686,13 +686,12 @@ async function navigate(s,replace=false,fromURL=false){
   if(!fromURL)recordRoute(replace);else{navLinks();document.title='Сдвиг · Флэтплан'}
   return;
  }
- hidePlan();prePlan=null;
  const needsGPU=['spine','studio','orbit'].includes(s.mode);
- if(needsGPU&&!space&&!unavailable)$('loading').hidden=false;
+ if(needsGPU&&!space&&!unavailable&&!plan.active())$('loading').hidden=false;
  busy=true;
  try{
   const promises=[];
-  if(needsGPU)promises.push(engine());
+  if(needsGPU)promises.push(engine().then(()=>space?.ready(s.look??look)));
   if(s.mode!=='shot'){
    const visible=spreadAt(needed,total,split);
    for(const p of visible)promises.push(loadPage(p));
@@ -700,6 +699,9 @@ async function navigate(s,replace=false,fromURL=false){
   }
   await Promise.all(promises);
   if(task!==routeRun)return;
+  // Keep the selected thumbnails visible until the new print, binding
+  // and light are ready. Never flash the previous spread on slow links.
+  hidePlan();prePlan=null;
   page=needed;if(s.one!==undefined)one=s.one;
   if(s.focus)focusKey=s.focus;
   if(s.mode==='orbit')angleKey=formations.includes(s.angle)?'spread':s.angle||'spread';
