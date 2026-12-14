@@ -1,5 +1,6 @@
 import {formations} from './performance.mjs';
-const flightViews=['case','seam','reverse','table','glass','show',...formations];
+import {deskViews} from './direction.mjs';
+const flightViews=['case','seam','reverse',...deskViews,'show',...formations];
 // Public URLs are relative to the document, including under a Pages project path.
 export const slug = {read:'reading',studio:'studio',spine:'binding',orbit:'flight',shot:'frames',plan:'flatplan'};
 export const names = {read:'Чтение',studio:'Студия',spine:'Переплёт',orbit:'Полёт',shot:'Кадры',plan:'Флэтплан'};

@@ -271,7 +271,7 @@ export function studio(el,model,invalidate=()=>{}){
    const hit=field?.pick(ray);
    if(!hit)return null;
    const center=hit.center.project(camera);
-   return {page:hit.page,scale:hit.scale,x:(1+center.x)*innerWidth/2,y:(1-center.y)*innerHeight/2}
+   return {page:hit.page,facing:hit.facing,scale:hit.scale,x:(1+center.x)*innerWidth/2,y:(1-center.y)*innerHeight/2}
   },
   unmount(){field?.dispose();field=null},
   maxAnisotropy:renderer.capabilities.getMaxAnisotropy(),
@@ -358,7 +358,7 @@ export function studio(el,model,invalidate=()=>{}){
    const narrow=innerWidth<=860&&(innerHeight>590||innerHeight>=innerWidth);
    const clean=document.body.classList.contains('clean')||show?.t!=null;
    const fill=clean?.93:Math.max(.4,Math.min(.82,1-((narrow?251:156)+(orbit?52:0))/innerHeight));
-   const deskLevel=(show?.desk?.level||0)*ease(progress)*show?.weights[0]||0;
+   const deskLevel=(show?.desk?.level||0)*ease(progress)*show?.weights[0]*(1-ease((show?.desk?.fan||0)+(show?.desk?.ring||0)))||0;
    plate.visible=deskLevel>.005;
    plate.material.uniforms.lit.value=show?.desk?.glass||0;
    plate.material.uniforms.visibleGlass.value=deskLevel;

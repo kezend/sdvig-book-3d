@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {ease,gridLayout} from './performance.mjs';
 import {maskShader} from './atmosphere.js';
+import {browsePose} from './browse.mjs';
 
 const {sin,cos,PI,max,min,abs}=Math;
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -202,6 +203,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
  const vertical=new V(0,0,1);
  const inverse=sheets.map(()=>new T.Matrix4());
  const edgeTint=new T.Color();
+ const pose={},browseRotation=new T.Quaternion(),browsePosition=new V();
  let grid,ratio,coverage,order;
  const rollTurns=new Float32Array(count).fill(NaN);
  const levels=new Float32Array(count);
@@ -233,7 +235,8 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
   const {expanded,clock:t,travel=0,weights:[archive,tunnel,wave],page,rx,ry,flex}=frame;
   const pull=ease(expanded);
   const desk=frame.desk,d=(desk?.level||0)*archive;
-  onTable.value=d*pull;glass.value=(desk?.glass||0)*onTable.value;
+  const browsing=ease((desk?.fan||0)+(desk?.ring||0));
+  onTable.value=d*pull*(1-browsing);glass.value=(desk?.glass||0)*onTable.value;
   if(aspect!==ratio||fill!==coverage){
    ratio=aspect;coverage=fill;grid=gridLayout(rows,aspect,fill);
    // Lace the grid edge-to-edge without drawing a diagonal across the text.
@@ -277,7 +280,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
    m.ink.value=((selected||close)&&frame.hd?.(idx))||prints[i];
    m.verso.value=((selected||close)&&back&&frame.hd?.(back))||prints[back-1]||prints[i];
    m.focal.value=onTable.value*close;
-   m.defocus.value=onTable.value*raised*(1-close)*ease((expanded-.58)/.42);
+   m.defocus.value=d*pull*raised*(1-close)*ease((expanded-.58)/.42);
    m.picked.value=selected&&frame.t==null?onTable.value*(1-close)*ease((expanded-.7)/.3):0;
    m.opacity.value=1;sheet.material.polygonOffset=false;
    m.proximity.value.set(0,0);
@@ -349,7 +352,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
    m.shade.value=mix(.59,1,lift)*(.97-.21*wave*(1-depth)-.035*cos(i*.84));
    const tableMix=d*lift;
    let flip=0;
-   const contact=frame.anchor?ease((expanded-.94)/.06):ease((tableMix-.84)/.16);
+   const contact=(frame.anchor?ease((expanded-.94)/.06):ease((tableMix-.84)/.16))*(1-browsing);
    shadow.visible=contact>.001&&close<.56;
    sheet.renderOrder=tableMix>.8?2+(state?.order||0)+(close>.05?1000000:0):0;
    if(tableMix>0){
@@ -396,6 +399,21 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
      m.curl.value=mix(.04,m.curl.value,lift)+bend*.28*side*flex;
      m.twist.value*=lift
     }
+   }
+   if(browsing>0&&tableMix>0){
+    const b=browsePose(pose,desk,idx,count,aspect,fill);
+    const influence=browsing*(gathering?ease((lift-.33)/.67):tableMix);
+    const flipHeight=Math.sin(ease(state?.turn||0)*PI);
+    browsePosition.set(b.x*(1-close),b.y*(1-close),mix(b.z+flipHeight*3.25,11.4,close));
+    sheet.position.lerp(browsePosition,influence);
+    const focusScale=min(15.96*fill*.918/2.8,15.96*aspect*.84/2)*(1-11.4/36);
+    sheet.scale.setScalar(mix(sheet.scale.x,mix(b.scale,focusScale,close),influence));
+    browseRotation.setFromEuler(euler.set(b.rx*(1-close),b.ry*(1-close),b.rz*(1-close)));
+    sheet.quaternion.slerp(browseRotation,influence);
+    if(browsing>.5)sheet.renderOrder=close>.05?1000000:2;
+    m.curl.value=mix(m.curl.value,mix(b.curl+.16*flipHeight,.011,close),influence);
+    m.twist.value=mix(m.twist.value,.03*sin(idx*.48)*(1-close),influence);
+    m.shade.value=mix(m.shade.value,mix(b.shade,1,close),influence)
    }
    if(frame.anchor===idx){
     // Let the chosen folio travel down the centre of the frame while
@@ -470,7 +488,10 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
   if(!grid)return null;
   const hits=ray.intersectObjects(sheets,false).filter(h=>h.object.visible);
   const hit=hits.sort((a,b)=>b.object.renderOrder-a.object.renderOrder||a.distance-b.distance)[0];
-  return hit?{page:hit.object.userData.page,scale:grid[0].scale,center:hit.object.getWorldPosition(new V())}:null
+  if(!hit)return null;
+  const page=hit.object.userData.page;
+  const facing=hit.face.normal.z<-.5?reverse[page]||page:page;
+  return {page,facing,scale:grid[0].scale,center:hit.object.getWorldPosition(new V())}
  }
  function dispose(){
   for(const t of prints)t.dispose();

@@ -1,8 +1,11 @@
 import {ease,clamp01,shortArc} from './performance.mjs';
 import {leftSlot,folioAt} from './pdf-layout.mjs';
 
-export const deskViews=['table','glass'];
+export const deskViews=['table','glass','fan','ring'];
+export const isBrowse=key=>key==='fan'||key==='ring';
 export const isDesk=key=>deskViews.includes(key);
+export const leafNumber=(value,count,loop=false)=>loop?((Math.round(value)-1)%count+count)%count+1:Math.max(1,Math.min(count,Math.round(value)));
+export const ringDelta=(value,count)=>value-count*Math.round(value/count);
 export const specialView=key=>isDesk(key)||key==='show';
 // In a close-up the lens first needs to clear the cover's sweep. At the
 // other end, wait for the physical cover before moving in to the thread.
@@ -39,11 +42,17 @@ export function lightTable(reduced=false){
   if(!marks.has(p))marks.set(p,{x:0,y:0,dx:0,dy:0,order:0,lift:0,turn:0,back:false,focus:0});
   return marks.get(p)
  }
- const rest={level:0,glass:0,selected:0,hover:0,held:0,close:0,active:false,lit:false};
+ const rest={level:0,glass:0,selected:0,hover:0,held:0,close:0,active:false,lit:false,
+  layout:'table',count:0,fan:0,ring:0,fanAt:0,ringAt:0,spread:.68,pitch:.6,aperture:.68,incline:.6,scrubbing:0,preview:null};
  const api={...rest,marks,leaf,
-  enter(key,p){
+  get browsing(){return api.active&&isBrowse(api.layout)},
+  enter(key,p,count=0){
+   api.count=count;
+   api.layout=isBrowse(key)?key:'table';
    api.active=true;api.lit=key==='glass';
-   if(!api.selected)api.select(p)
+   if(!api.selected)api.select(p);
+   if(!api.fan)api.fanAt=api.selected;
+   if(!api.ring)api.ringAt=api.selected
   },
   select(p){
    if(!p)return;
@@ -64,7 +73,7 @@ export function lightTable(reduced=false){
    api.close=api.held=api.hover=0;
    for(const a of marks.values()){a.dx=a.dy=0;a.back=false}
   },
-  leave(){api.active=false;api.lit=false;api.held=api.hover=api.close=0},
+  leave(){api.active=false;api.lit=false;api.preview=null;api.scrubbing=api.held=api.hover=api.close=0},
   reset(){marks.clear();stack.length=0;Object.assign(api,rest)},
   step(ms){
    let changed=false;
@@ -76,15 +85,28 @@ export function lightTable(reduced=false){
    };
    follow(api,'level',+api.active,api.active?135:210);
    follow(api,'glass',+api.lit,120);
+   follow(api,'fan',+(api.active&&api.layout==='fan'),153);
+   follow(api,'ring',+(api.active&&api.layout==='ring'),153);
+   if(api.fan||api.ring){
+    const target=api.scrubbing||api.selected;
+    follow(api,'fanAt',target,api.scrubbing?36:116);
+    const offset=api.count?ringDelta(target-api.ringAt,api.count):target-api.ringAt;
+    follow(api,'ringAt',api.ringAt+offset,api.scrubbing?36:122);
+    follow(api,'spread',api.aperture,90);
+    follow(api,'pitch',api.incline,90)
+   }
    if(api.hover)leaf(api.hover);
    // Finish lowering a previous proof before another crosses the centre.
    // Reevaluate the destination every frame so repeated arrows coalesce.
-   const lowering=api.close&&[...marks].some(([p,a])=>p!==api.close&&a.focus>.012);
+   const target=api.close||(api.preview!=null?api.selected:0);
+   const lowering=target&&[...marks].some(([p,a])=>p!==target&&a.focus>.012);
    for(const [p,a] of marks){
     follow(a,'x',a.dx,p===api.held?23:110);
     follow(a,'y',a.dy,p===api.held?23:110);
     follow(a,'turn',+a.back,174);
-    follow(a,'focus',+(!lowering&&api.close===p),api.close!==p&&api.close?49:108);
+    const lifting=api.browsing&&p===api.selected&&api.preview!=null;
+    const focus=lowering?0:lifting?api.preview:+(api.close===p);
+    follow(a,'focus',focus,lifting?32:target!==p&&target?49:108);
     follow(a,'lift',p===api.held?1:p===(api.held||api.hover)&&!api.close?.68:p===api.selected?.19:0,96)
    }
    return changed

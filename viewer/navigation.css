@@ -346,3 +346,41 @@ body.galleryLight #vignette{opacity:.17}
  body.atDesk #lights #lightBox{font-size:12px;padding:0 6px}
  #deskbar button{padding-inline:6px}
 }
+
+/* The same controls stay in place as the prints move between the
+   table, the fan and the circular gallery. */
+#formations{gap:1px}
+#formations button{white-space:nowrap;flex-shrink:0}
+#deskbar{position:relative}
+body.browsing #lights #lightBox{display:none}
+#shapeTune{display:flex;align-items:center;gap:10px;padding:0 10px 0 9px;min-height:29px;font-size:13px;font-weight:500}
+#shapeAmount{width:93px}
+#browseScrub{position:absolute;bottom:calc(100% + 5px);width:88%;left:6%;height:22px;filter:drop-shadow(0 1px 2px #0009)}
+body.browsing #caption{bottom:105px}
+body.browsing #deskbar #examine{color:#fff;font-variant-numeric:tabular-nums}
+@media(max-width:860px) and (min-height:591px),(max-width:860px) and (orientation:portrait){
+ body.browsing #caption{bottom:153px}
+}
+@media(max-width:740px){
+ #formations button{padding-inline:8px;font-size:12px;gap:0}
+ #formations [data-form] svg{display:none}
+ #shapeTune{font-size:12px;gap:6px;padding:0 5px}
+ #shapeAmount{width:65px}
+}
+@media(max-width:510px){
+ #formations{width:calc(100vw - 20px);padding:3px;gap:0}
+ #formations button{flex:1 1 auto;padding-inline:3px;min-width:0;font-size:clamp(10px,2.95vw,12px);letter-spacing:-.28px;justify-content:center}
+ #formations #gather{font-size:0;flex:0 0 28px}
+ #formations #gather svg{display:block;width:15px;height:15px}
+ #shapeAmount{width:51px}
+}
+@media(max-width:360px){
+ #formations{width:calc(100vw - 12px)}
+ #formations button{font-size:10px;padding-inline:1px;letter-spacing:-.36px}
+ #shapeAmount{width:43px}
+}
+@media(max-height:590px) and (orientation:landscape){
+ #browseScrub{bottom:100%;height:14px}
+ #shapeAmount{width:44px}
+ #shapeTune{font-size:11px;padding:0 3px}
+}

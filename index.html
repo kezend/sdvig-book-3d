@@ -172,7 +172,7 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 @media(max-width:860px){#snap{bottom:115px}#snap h2,#snap p{display:none}}
 @media(max-height:560px){#snap{left:12px;bottom:54px}#snap h2,#snap p{display:none}#startMovie{margin:0;font-size:13px}}
 </style>
-<link rel="stylesheet" href="viewer/navigation.css?v=9.1">
+<link rel="stylesheet" href="viewer/navigation.css?v=10.0">
 </head>
 <body data-mode="studio">
 <div id="scene">
@@ -206,6 +206,8 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <button data-form="archive" data-i="archive">Архив</button>
 <button data-form="tunnel" data-i="tunnel">Тоннель</button>
 <button data-form="wave" data-i="wave">Волна</button>
+<button data-form="fan" data-i="fan" title="Веер · тяни вбок для выбора, вверх для увеличения">Веер</button>
+<button data-form="ring" data-i="orbit" title="Орбита · вращай мышью или прокруткой">Орбита</button>
 <button data-form="table" data-i="grid" title="Объёмный флэтплан">3D-стол</button>
 <div class="sep"></div><button id="gather" data-i="read" title="Вернуть открытый разворот · X">Собрать</button>
 </div>
@@ -230,6 +232,7 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <button data-set="7"><i></i>Красная комната</button>
 </div>
 <button id="lightBox" data-i="sun" title="Подсветка снизу" aria-pressed="false">На просвет</button>
+<label id="shapeTune" hidden><span>Размах</span><input id="shapeAmount" type="range" min="0" max="100" step="1" value="68"></label>
 </div>
 <div class="pill" id="inspect">
 <button data-closeup="case" class="on">Обложка</button><button data-closeup="seam">Шов</button><button data-closeup="macro" title="Рассмотреть нить и сгибы">Макро</button><button data-closeup="top">Сверху</button>
@@ -242,6 +245,7 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <div class="sep"></div><button id="curtain" title="Собрать, закрыть книгу и погасить свет · C">Финал</button>
 </div>
 <div class="pill" id="deskbar" hidden>
+<input id="browseScrub" type="range" min="1" max="125" step="1" aria-label="Выбрать лист" hidden>
 <button id="leafPrev" class="ico" data-i="left" title="Предыдущий лист"></button>
 <button id="examine" title="Приблизить выбранный лист"></button>
 <button id="leafNext" class="ico" data-i="right" title="Следующий лист"></button>
@@ -343,6 +347,6 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <script id="photos" type="application/json">["art/still-0.jpg?v=d99af5a00d10", "art/still-1.jpg?v=d99af5a00d10", "art/still-2.jpg?v=d99af5a00d10", "art/still-3.jpg?v=d99af5a00d10", "art/still-4.jpg?v=d99af5a00d10", "art/still-5.jpg?v=d99af5a00d10", "art/still-6.jpg?v=d99af5a00d10"]</script>
 
 <script defer src="viewer/hands.js?v=8.0"></script>
-<script defer src="viewer/space.js?v=9.3"></script>
+<script defer src="viewer/space.js?v=10.0"></script>
 
 </body></html>
