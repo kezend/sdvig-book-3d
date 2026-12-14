@@ -137,7 +137,7 @@ function loadPage(p){
     image=fit(c,pair,right);c.width=c.height=1
    }else{
     image=new Image();image.src=pages[p-1];
-    try{await image.decode()}catch{image.src=pages[p-1]+'?retry';await image.decode()}
+    try{await image.decode()}catch{image.src=pages[p-1]+'&retry=1';await image.decode()}
    }
    if(token!==revision||store.get(p)!==record)return;
    record.image=image;
@@ -175,7 +175,8 @@ function sync(){
  });
  dirty=true
 }
-// Hit areas follow the printed contents in the 1440 × 2016 page image.
+// The printed contents have four columns staggered vertically on page 2.
+// Ratios in the reference crop remain valid at either texture resolution.
 function linkContents(visible){
  const toc=$('toc');toc.replaceChildren();
  toc.hidden=!!source||!visible.includes(2);
@@ -183,14 +184,14 @@ function linkContents(visible){
  const count=visible.length;
  for(const [i,[n,title]] of chapters.slice(2).entries()){
   const a=document.createElement('a');
-  const x=i<7?480:i<14?321:78;
-  const y=i<7?194+68*i:i<14?739+68*(i-7):1313+68*(i-14);
+  const [x,start,offset]=i<4?[72,51,0]:i<11?[137,149,4]:i<18?[197,310,11]:[59,479,18];
+  const y=start+(i-offset)*21.6;
   const label=title+' · '+n;
   a.href=urlFor({mode:'read',page:n,one});
   a.title=label;a.setAttribute('aria-label',label);a.draggable=false;
-  a.style.left=100*(visible.indexOf(2)+x/1440)/count+'%';
-  a.style.top=100*y/2016+'%';a.style.width=100*(i<14?1350-x:1100-x)/(1440*count)+'%';
-  a.style.height=100*67/2016+'%';
+  a.style.left=100*(visible.indexOf(2)+x/432)/count+'%';
+  a.style.top=100*y/605+'%';a.style.width=100*(408-x)/(432*count)+'%';
+  a.style.height=100*21.5/605+'%';
   a.onclick=e=>{
    if(a.moved){a.moved=false;e.preventDefault();return}
    if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
