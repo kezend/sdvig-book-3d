@@ -2,6 +2,8 @@ import * as T from 'three';
 import {ease,gridLayout} from './performance.mjs';
 import {maskShader} from './atmosphere.js';
 import {browsePose,spreadTracks,focusUnit} from './browse.mjs';
+import {looseHeight,looseThickness,fitPrint,defaults} from './stock.mjs';
+import {satin,repeat} from './satin.mjs';
 
 const {sin,cos,PI,max,min,abs}=Math;
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -11,26 +13,42 @@ const V=T.Vector3;
 // print frame. Different parts of the leaf trail the sewn edge in flight.
 const vertexShader=`
  uniform float curl, twist;
+ uniform vec3 lightDir;
+ uniform float browseLight;
  uniform mat4 beforeLeaf,afterLeaf;
  uniform vec4 bendPair;
  uniform vec2 proximity;
  varying vec2 paperUV;
  varying vec3 paperNormal;
+ varying vec3 eyeRay;
  varying float depth,face,contactShade;
  // Project into the neighbour's sheet coordinates. Only the side of
  // this leaf facing that neighbour receives the soft contact shadow.
- float shelter(vec3 at,vec3 axis,mat4 other,vec2 bend){
+ float shelter(vec3 at,vec3 axis,mat4 other,vec2 bend,vec3 ray){
    vec3 q=(other*vec4(at,1.)).xyz;
-   vec2 xy=clamp(q.xy,vec2(-1.,-1.4),vec2(1.,1.4));
+   vec2 bounds=vec2(1.,${looseHeight/2});
+   vec2 xy=clamp(q.xy,-bounds,bounds);
    float k=bend.x+bend.y*xy.y;
    vec3 delta=vec3(xy,.5*k*xy.x*xy.x)-q;
    float rr=dot(delta,delta);
    float facing=dot(mat3(other)*axis,delta)*inversesqrt(.001+rr);
    float wrap=.24+.76*smoothstep(-.19,.7,facing);
-   return wrap/(1.+8.5*rr);
+   float ambient=wrap/(1.+8.5*rr);
+   if(browseLight<.001)return ambient;
+   // Project the softbox onto the adjacent sheet. The caster must be in
+   // front of this receiver. Widen the penumbra with their separation.
+   vec3 dir=normalize(mat3(other)*ray);
+   float gap=delta.z*sign(dir.z);
+   float distanceToLight=gap/max(.14,abs(dir.z));
+   vec2 outside=abs(q.xy+dir.xy*distanceToLight)-bounds;
+   float edge=length(max(outside,0.))+min(0.,max(outside.x,outside.y));
+   float width=.115+.255*clamp(distanceToLight,0.,2.);
+   float veil=(1.-smoothstep(-.48*width,width,edge))*smoothstep(.0,.13,gap);
+   veil*=smoothstep(.1,.45,abs(dir.z))/(1.+.21*gap*gap);
+   return mix(ambient,max(.39*ambient,veil),browseLight);
  }
  void main(){
-   paperUV=position.xy/vec2(2.,2.8)+.5;face=normal.z;
+   paperUV=position.xy/vec2(2.,${looseHeight})+.5;face=normal.z;
    float x=position.x,y=position.y;
    float k=curl+twist*y;
    float a=x*k;
@@ -42,55 +60,66 @@ const vertexShader=`
    vec3 axis=cross(tangent,crossGrain);
    paperNormal=normalMatrix*axis;
    vec3 local=vec3(dx,y,dz+position.z);
-   contactShade=1.;
-   if(proximity.x>0.)contactShade-=proximity.x*shelter(local,axis*face,beforeLeaf,bendPair.xy);
-   if(proximity.y>0.)contactShade-=proximity.y*shelter(local,axis*face,afterLeaf,bendPair.zw);
    vec4 p=modelViewMatrix*vec4(local,1.);
+   vec3 ray=vec3(0.,0.,1.);
+   if(browseLight>.001)ray=(normalize(-p.xyz)+.14*lightDir)*normalMatrix;
+   contactShade=1.;
+   if(proximity.x>0.)contactShade-=proximity.x*shelter(local,axis*face,beforeLeaf,bendPair.xy,ray);
+   if(proximity.y>0.)contactShade-=proximity.y*shelter(local,axis*face,afterLeaf,bendPair.zw,ray);
+   contactShade=max(.34,contactShade);
+   eyeRay=-p.xyz;
    depth=-p.z;
    gl_Position=projectionMatrix*p;
  }`;
 const fragmentShader=`
  ${maskShader}
+ ${satin}
  uniform sampler2D ink,verso,fibres,otherHalf;
- uniform float onTable,glass,hasBack,picked,focal,defocus;
+ uniform float onTable,glass,hasBack,picked,focal,defocus,printScale;
  uniform vec3 lightDir, tint;
- uniform float gain, shade, mist, opacity, joinSide;
+ uniform float gain, shade, mist, opacity, joinSide, transmission;
  varying vec2 paperUV;
  varying vec3 paperNormal;
+ varying vec3 eyeRay;
  varying float depth,face,contactShade;
  void main(){
    vec2 st=paperUV;
    vec3 n=normalize(paperNormal);
    bool back=face<-.5;
    if(back){st.x=1.-st.x;n=-n;}
-   vec2 rev=vec2(1.-st.x,st.y);
-   vec3 front=texture2D(ink,back?rev:st,1.55*defocus).rgb;
-   vec3 behind=mix(vec3(.985),texture2D(verso,back?st:rev,1.55*defocus).rgb,hasBack);
+   vec2 uv=vec2(st.x,(st.y-.5)*printScale+.5);
+   vec2 rev=vec2(1.-uv.x,uv.y);
+   vec3 front=texture2D(ink,back?rev:uv,1.55*defocus).rgb;
+   vec3 behind=mix(vec3(.985),texture2D(verso,back?uv:rev,1.55*defocus).rgb,hasBack);
    vec3 printRGB=back?behind:front;
    // The reverse of a floating spread reads left to right too.
-   if(back&&abs(joinSide)>.5)printRGB=texture2D(otherHalf,st,1.55*defocus).rgb;
+   if(back&&abs(joinSide)>.5)printRGB=texture2D(otherHalf,uv,1.55*defocus).rgb;
    vec3 transmitted=back?front:behind;
-   float pulp=texture2D(fibres,st*vec2(4.18,5.852)).r-.5;
+   vec2 surface=paperUV*vec2(${repeat.join(',')});
+   float pulp=silkTooth(fibres,surface,texture2D(fibres,surface).r-.549);
    float inkLevel=1.-dot(printRGB,vec3(.21,.72,.07));
-   printRGB*=1.+pulp*(.32-.12*inkLevel);
-   printRGB*=mix(vec3(1.),transmitted,(.035+.31*glass*(1.-.67*focal))*(1.-.55*pulp));
+   printRGB*=1.+pulp*(.132-.061*inkLevel)-.046*inkLevel;
+   printRGB*=mix(vec3(1.),transmitted,(transmission*.06+.31*glass*(1.-.67*focal))*(1.-.55*pulp));
    float key=max(dot(n,lightDir),0.);
    float rim=pow(max(0.,1.-abs(n.z)),3.);
    float falloff=1.-mist*smoothstep(23.,108.,depth);
-   float glint=pow(max(0.,dot(n,normalize(lightDir+vec3(0.,0.,1.)))),22.);
-   vec3 diffuse=printRGB*(vec3(.31,.305,.296)+tint*.81*key);
+   float glint=silkLight(n,normalize(eyeRay),lightDir,inkLevel,pulp);
+   vec3 softbox=mix(tint,vec3(1.),.78-.24*inkLevel);
+   vec3 diffuse=printRGB*(vec3(.352,.351,.348)+softbox*.91*key);
    vec2 edge=min(st,1.-st)/max(fwidth(st),vec2(.0001));
    if(joinSide*(paperUV.x-.5)<0.)edge.x=10000.;
    float cut=1.-smoothstep(.0,.72,min(edge.x,edge.y));
-   vec3 colour=(diffuse*contactShade+(.021*glint+.052*rim)*tint+cut*.13)*shade;
-   float body=.67+.35*abs(dot(n,lightDir));
-   colour=mix(colour,printRGB*(body+.19*glass)+glint*(.024+.05*inkLevel)+rim*.035,onTable);
+   vec3 colour=((diffuse+glint*softbox)*contactShade+cut*.075)*shade;
+   float body=.715+.35*abs(dot(n,lightDir));
+   colour=mix(colour,printRGB*(body+.145*glass)+glint*(1.-.6*glass),onTable);
    float gutter=joinSide<0.?1.-paperUV.x:paperUV.x;
-   colour*=1.-abs(joinSide)*(.28*exp(-gutter*62.)+.06*exp(-gutter*18.));
+   float fold=abs(joinSide)*(1.-.5*glass);
+   colour*=1.-fold*(.31*exp(-gutter*93.)+.099*exp(-gutter*23.));
+   colour+=printRGB*fold*.025*shade*exp(-pow(abs(gutter-.074)*16.,2.));
    float line=1.-smoothstep(.75,1.8,min(edge.x,edge.y));
    colour=mix(colour,vec3(.96,.034,.012),line*picked);
    colour*=mix(1.,.092+.18*glass,defocus);
-   if(abs(face)<.5)colour=vec3(.73,.7,.62);
+   if(abs(face)<.5)colour=vec3(.83,.824,.81)*shade*contactShade*(.54+.46*key);
    float sweep=exp(-pow(abs((gl_FragCoord.x/bufferSize.x-.5)*5.-beam),2.)*5.);
    colour*=mix(vec3(1.),vec3(1.13,.14,.12),rig.w*(1.-onTable));
    colour*=1.+rig.z*(1.-onTable)*(sweep*1.1-.64)+rig.y*(rim*.6-.13)*(1.-onTable);
@@ -164,9 +193,9 @@ function filament(count,lightDir,mist){
  return {mesh,points,update}
 }
 
-export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
+export function scatter(rows,images,{uniforms={},fibres=null,reverse=[],transmission={value:defaults.translucency/100}}={}){
  const group=new T.Group();group.name='Разлёт';
- const geo=new T.BoxGeometry(2,2.8,.005,24,16,1);
+ const geo=new T.BoxGeometry(2,looseHeight,looseThickness,32,16,1);
  // The contact shadow stays on the glass. Its footprint narrows as the
  // page turns edge-on and the penumbra widens as it leaves the surface.
  const shadowGeo=new T.PlaneGeometry(4,4.8);
@@ -176,7 +205,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
   fragmentShader:`varying vec2 v;
    uniform float opacity,width,penumbra;
    void main(){
-    vec2 q=abs(v-.5)*vec2(4.,4.8)-vec2(width,1.394);
+    vec2 q=abs(v-.5)*vec2(4.,4.8)-vec2(width,${looseHeight/2-.006});
     float d=length(max(q,0.))+min(0.,max(q.x,q.y));
     float radius=max(penumbra,fwidth(d));
     float contact=1.-smoothstep(-.52*radius,.58*radius,d);
@@ -184,9 +213,10 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
     gl_FragColor=vec4(0.,0.,0.,opacity*mix(ambient,contact,.52));
    }`})}
  const onTable={value:0},glass={value:0};
+ const browseLight={value:0};
  const lightDir={value:new V()},tint={value:new T.Color()},gain={value:1},mist={value:0};
  const prints=images.map(image=>{
-  const ink=new T.Texture(image);
+  const ink=fitPrint(new T.Texture(image));
   ink.colorSpace=T.SRGBColorSpace;ink.anisotropy=4;ink.needsUpdate=true;
   return ink
  });
@@ -194,7 +224,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
   const ink=prints[n-1],verso=prints[reverse[n]-1];
   const mat=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:{
    beforeLeaf:{value:new T.Matrix4()},afterLeaf:{value:new T.Matrix4()},bendPair:{value:new T.Vector4()},proximity:{value:new T.Vector2()},
-   ...uniforms,onTable,glass,verso:{value:verso||ink},otherHalf:{value:ink},hasBack:{value:+!!verso},fibres:{value:fibres},picked:{value:0},
+   ...uniforms,onTable,glass,transmission,browseLight,printScale:{value:ink.repeat.y},verso:{value:verso||ink},otherHalf:{value:ink},hasBack:{value:+!!verso},fibres:{value:fibres},picked:{value:0},
    ink:{value:ink},curl:{value:0},twist:{value:0},shade:{value:1},focal:{value:0},defocus:{value:0},opacity:{value:1},joinSide:{value:0},lightDir,tint,gain,mist
   }});
   const sheet=new T.Mesh(geo,mat);
@@ -210,6 +240,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
  const inverse=sheets.map(()=>new T.Matrix4());
  const edgeTint=new T.Color();
  const pose={},browseRotation=new T.Quaternion(),browsePosition=new V();
+ const relative=new T.Quaternion(),stepRotation=new T.Quaternion();
  const track=spreadTracks(rows.length);
  const joint=new V(),axisY=new V(0,1,0),hingeRotation=new T.Quaternion();
  // Keep the inner edge on the hinge after the vertex shader curves the paper.
@@ -240,8 +271,8 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
      const x=abs((cell.x-cells[below].x)/cell.scale+a.x-(b?.x||0));
      if(x>=width)continue;
      const y=abs((cell.y-cells[below].y)/cell.scale+a.y-(b?.y||0));
-     if(y>=2.82)continue;
-     const overlap=ease(min(width-x,2.82-y)/.08);
+     if(y>=looseHeight+.02)continue;
+     const overlap=ease(min(width-x,looseHeight+.02-y)/.08);
      floor=max(floor,overlap*(levels[below]+.035+.19*(b?.lift||0)))
     }
    }
@@ -250,13 +281,14 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
  }
  function update(frame,aspect,fill,light,brightness){
   let proof=null;
-  const {expanded,clock:t,travel=0,weights:[archive,tunnel,wave],page,rx,ry,flex}=frame;
+  const {expanded,clock:t,travel=0,weights:[archive,tunnel,wave],page,rx,ry,flex=defaults.flexLeaf/100}=frame;
   const pull=ease(expanded);
   const desk=frame.desk,d=(desk?.level||0)*archive;
   sequence=desk?.sequence;
   const units=sequence?rows.length:count;
   const threadSpines=sequence&&archive<.5;
   const browsing=ease((desk?.fan||0)+(desk?.ring||0));
+  browseLight.value=browsing*d*pull;
   onTable.value=d*pull*(1-browsing);glass.value=(desk?.glass||0)*onTable.value;
   if(aspect!==ratio||fill!==coverage){
    ratio=aspect;coverage=fill;grid=gridLayout(rows,aspect,fill);
@@ -452,7 +484,14 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
     angle=mix(angle,.06+.48*desk.crease*b.focus,influence);
     sheet.position.lerp(browsePosition,influence);
     sheet.scale.setScalar(mix(sheet.scale.x,scale,influence));
-    sheet.quaternion.slerp(browseRotation,influence);
+    // Apply the tilt relative to the table. The wave can be more than
+    // half a turn from the ring, causing a direct slerp to reverse path
+    // as the two move. This smaller rotation stays on one continuous arc.
+    if(influence===1)sheet.quaternion.copy(browseRotation);
+    else{
+     relative.copy(tmp).invert().multiply(browseRotation);
+     sheet.quaternion.multiply(stepRotation.identity().slerp(relative,influence))
+    }
     if(browsing>.5)sheet.renderOrder=close>.05?1000000:2;
     m.curl.value=mix(m.curl.value,curl,influence);
     m.twist.value=mix(m.twist.value,.03*sin(idx*.48)*(1-close),influence);
@@ -488,7 +527,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
    if(threadSpines&&wing<=0){
     // A single stitch per hinge avoids a tight loop between two nearly
     // coincident control points when the wave becomes a helix.
-    hook.set(0,-1.391,0).applyQuaternion(sheet.quaternion).multiplyScalar(sheet.scale.x).add(sheet.position);
+    hook.set(0,-looseHeight/2+.009,0).applyQuaternion(sheet.quaternion).multiplyScalar(sheet.scale.x).add(sheet.position);
     thread.points[n].set(0,-.55+1.1*u,.108).lerp(hook,pull)
    }
    // All motion above describes the spine. Offset the two halves only
@@ -510,7 +549,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
    // Thread the bottom edge of each leaf. In the archive the thread
    // reverses direction on alternate rows and lies in the negative space.
    if(threadSpines)continue;
-   hook.set(0,-1.388,0).applyQuaternion(sheet.quaternion).multiplyScalar(sheet.scale.x).add(sheet.position);
+   hook.set(0,-looseHeight/2+.012,0).applyQuaternion(sheet.quaternion).multiplyScalar(sheet.scale.x).add(sheet.position);
    const knot=thread.points[i];
    knot.set(0,-.55+1.1*u,.108);
    if(archive){
@@ -523,9 +562,8 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
    }
    knot.lerp(hook,ease(expanded))
   }
-  // Two neighbouring folds share light. Compute the transforms once per
-  // sheet, not per pixel. The desk and the bound book have their own shadows.
-  const strength=(.36*wave+.44*tunnel)*ease((expanded-.44)/.43);
+  // The desk and bound book have their own shadows.
+  const strength=(.36*wave+.44*tunnel+.57*browseLight.value)*ease((expanded-.44)/.43);
   if(strength>.001){
    for(let i=0;i<count;i++){
     sheets[i].updateMatrix();
@@ -535,19 +573,20 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
     const sheet=sheets[i],m=sheet.material.uniforms;
     if(!sheet.visible)continue;
     const pair=sequence?.pages[i+1],index=pair?.side>0?-1:0;
-    const before=pair?rows[pair.number-2]?.at(index)-1:i-1;
-    const after=pair?rows[pair.number]?.at(index)-1:i+1;
+    const wrap=units>2?ease(desk?.ring||0)*browseLight.value:0;
+    const before=pair?(rows[pair.number-2]||(wrap?rows.at(-1):null))?.at(index)-1:i-1;
+    const after=pair?(rows[pair.number]||(wrap?rows[0]:null))?.at(index)-1:i+1;
     if(sheets[before]?.visible){
      const a=sheets[before].material.uniforms;
      m.beforeLeaf.value.multiplyMatrices(inverse[before],sheet.matrix);
      m.bendPair.value.x=a.curl.value;m.bendPair.value.y=a.twist.value;
-     m.proximity.value.x=strength
+     m.proximity.value.x=strength*(pair?.number===1?wrap:1)
     }
     if(sheets[after]?.visible){
      const b=sheets[after].material.uniforms;
      m.afterLeaf.value.multiplyMatrices(inverse[after],sheet.matrix);
      m.bendPair.value.z=b.curl.value;m.bendPair.value.w=b.twist.value;
-     m.proximity.value.y=strength
+     m.proximity.value.y=strength*(pair?.number===units?wrap:1)
     }
    }
   }

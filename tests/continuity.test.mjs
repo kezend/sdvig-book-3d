@@ -8,6 +8,7 @@ import {score,backOf,lightTable,bindingCamera,spreadSequence} from '../src/direc
 import {makeBook,makeBinding} from '../src/book.js';
 import {planRows} from '../src/routes.mjs';
 import {scatter} from '../src/scatter.js';
+import {looseHeight,looseThickness} from '../src/stock.mjs';
 
 const model=JSON.parse(gunzipSync(readFileSync(new URL('../viewer/book.bin',import.meta.url))));
 const light={key:0xffffff,edge:0xffeaaa,loc:[-3,2,3]};
@@ -163,9 +164,9 @@ test('front and verso align with the physical sheet before contact, including re
   assert.equal(proof.side,side);assert.equal(proof.reversed,back);
   const sign=back?-1:1;
   for(let i=0;i<position.count;i+=113){
-   const x=(uv.getX(i)*2-1)*sign,y=(uv.getY(i)-.5)*2.8;
+   const x=(uv.getX(i)*2-1)*sign,y=(uv.getY(i)-.5)*looseHeight;
    const k=proof.curl+proof.twist*y;
-   const point=new T.Vector3(Math.sin(k*x)/k,y,(1-Math.cos(k*x))/k+sign*.0025).applyMatrix4(proof.matrix);
+   const point=new T.Vector3(Math.sin(k*x)/k,y,(1-Math.cos(k*x))/k+sign*looseThickness/2).applyMatrix4(proof.matrix);
    const actual=new T.Vector3().fromBufferAttribute(position,i).applyMatrix4(face.matrixWorld);
    assert.ok(point.distanceTo(actual)<1e-5)
   }
@@ -212,7 +213,7 @@ test('the 40-second show carries intact spreads through archive, wave, tunnel, f
    const a=sheets[l-1],b=sheets[r-1];
    assert.equal(a.visible,b.visible);
    if(!a.visible)continue;
-   const y=i%2?1.4:-1.4;
+   const y=(i%2?1:-1)*looseHeight/2;
    assert.ok(point(a,1,y).distanceTo(point(b,-1,y))<.002*a.scale.x,'pair '+l+' at '+f.t)
   }
  }
@@ -234,6 +235,22 @@ test('a change of spread during contact restores the correct underprint and crea
  b.update(params);
  assert.equal(blank.visible,false);
  assert.deepEqual(sheet.geometry.attributes.position.array,original);
+ field.dispose()
+});
+
+test('switching from wave to ring never reverses the interpolation arc',()=>{
+ const {render,sheets,field}=setup(),desk=lightTable(),dt=1000/48;
+ desk.enter('ring',68,125,spreadSequence(planRows(125)));
+ const previous=sheets.map(()=>new T.Quaternion());
+ for(let i=0;i<36;i++){
+  desk.step(dt);
+  const archive=ease((i+1)*dt/1450);
+  render({expanded:1,clock:25.65+i*dt/1000,desk,weights:[archive,0,1-archive]},1.6);
+  sheets.forEach(({quaternion},k)=>{
+   if(i)assert.ok(quaternion.angleTo(previous[k])<.27,'turn at folio '+(k+1));
+   previous[k].copy(quaternion)
+  })
+ }
  field.dispose()
 });
 

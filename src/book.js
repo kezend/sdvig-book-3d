@@ -1,10 +1,11 @@
 import * as T from 'three';
 import {openBinding,refinePages} from './finish.mjs';
 import {ease} from './performance.mjs';
+import {blockWidth,defaults,looseHeight,looseThickness,thickness as caliper,trimRows} from './stock.mjs';
 
 const { PI, sin, cos, exp, max, min, sqrt } = Math;
 const clamp = x => max(0, min(1, +x || 0));
-const white = 0xfffdf8;
+const white = 0xfffefc;
 function noiseTexture(w,h,pixel) {
   const data = new Uint8Array(4*w*h);
   let seed = 0x03122026;
@@ -251,7 +252,7 @@ export function makeBook(model,compact=false) {
   const layers=63*3;
   const stripe=noiseTexture(256,512,(x,y,r)=>{
     const n=y>>3;
-    return [168,202,225,239,242,228,220,181][y%8]+15*(r()-.5)+9*sin(n*2.455)+3*cos(.5*x+n);
+    return [187,215,237,245,249,241,231,199][y%8]+8*(r()-.5)+5*sin(n*2.455)+2*cos(.5*x+n);
   });
   function cutEdge(s){
     const p=new Float32Array(3*blockRow*(layers+1)),uv=new Float32Array(2*blockRow*(layers+1)),ids=[];
@@ -259,8 +260,8 @@ export function makeBook(model,compact=false) {
     for(let j=0;j<=layers;j++)for(let i=0;i<blockRow;i++){
       const k=j*blockRow+i;uv[2*k]=i/(blockRow-1)*7;uv[2*k+1]=j/(3*64);
       const leaf=Math.floor(j/3);
-      const a=[.54,1,.92][j%3]*(.96+.04*cos(1.32*leaf))*(leaf%8===0&&j%3===0?.79:1);
-      rgb[3*k]=a;rgb[3*k+1]=a*.989;rgb[3*k+2]=a*.953;
+      const a=[.64,1,.94][j%3]*(.977+.023*cos(1.32*leaf))*(leaf%8===0&&j%3===0?.81:1);
+      rgb[3*k]=a;rgb[3*k+1]=a*.996;rgb[3*k+2]=a*.984;
       if(j<layers&&i<blockRow-1){
         if(s>0)ids.push(k,k+1,k+1+blockRow,k,k+1+blockRow,k+blockRow);
         else ids.push(k,k+1+blockRow,k+1,k,k+blockRow,k+1+blockRow);
@@ -268,7 +269,7 @@ export function makeBook(model,compact=false) {
     }
     const g=geometry(p,ids);g.setAttribute('uv',new T.BufferAttribute(uv,2));
     g.setAttribute('color',new T.BufferAttribute(rgb,3));
-    const mat=new T.MeshStandardMaterial({map:stripe,color:0xfff9ed,roughness:.86,vertexColors:true,side:T.DoubleSide});
+    const mat=new T.MeshStandardMaterial({map:stripe,color:0xfffdf8,roughness:.8,vertexColors:true,side:T.DoubleSide});
     mesh(group,'Срез листов',g,mat).userData.board=s;
     return {g,s};
   }
@@ -278,7 +279,7 @@ export function makeBook(model,compact=false) {
     const ids=[],v=new Float32Array(row*6);
     for(let i=1;i<row;i++){const j=i*2;ids.push(j-2,j-1,j,j,j-1,j+1)}
     const g=geometry(v,ids);
-    const m=new T.MeshStandardMaterial({color:0xfffbef,roughness:.84,side:T.DoubleSide});
+    const m=new T.MeshStandardMaterial({color:white,roughness:.78,side:T.DoubleSide});
     const border=mesh(group,'Торец страницы',g,m,false);
     border.userData.board=leaf.s;
     border.userData.moving=leaf===fly;
@@ -288,7 +289,7 @@ export function makeBook(model,compact=false) {
     leaf.thicken=()=>{
       const front=leaf.geo.attributes.position.array,n=leaf.geo.attributes.normal.array;
       const reverse=back.attributes.position.array,q=g.attributes.position.array;
-      for(let i=0;i<front.length;i++)reverse[i]=front[i]-.00152*n[i];
+      for(let i=0;i<front.length;i++)reverse[i]=front[i]-caliper*n[i];
       for(let i=0;i<row;i++){
         const k=3*path[i];
         for(let d=0;d<3;d++){q[i*6+d]=front[k+d];q[i*6+3+d]=reverse[k+d]}
@@ -302,12 +303,14 @@ export function makeBook(model,compact=false) {
   // Adjust the Blender profile for the growing and shrinking piles. A small
   // fixed base remains at the sewn edge even on the first and last spread.
   const zR=new Float32Array(K),zL=new Float32Array(K);
+  const xR=new Float32Array(K),xL=new Float32Array(K);
+  const trim=trimRows(N,M,R.p);
   const airR=new Float32Array(K),airL=new Float32Array(K);
   // Two separate sheets below each print. Only the free edges are revealed.
   // Their rise decays into the pile, leaving a real air gap at the corners.
   const slips=edges.flatMap(({s})=>[0,.47].map(lift=>{
     const src=s<0?L:R,g=geometry(src.p,src.i);
-    const mat=new T.MeshStandardMaterial({color:lift?0xfff9ec:0xf5efdf,roughness:.87,side:T.DoubleSide});
+    const mat=new T.MeshStandardMaterial({color:lift?white:0xf9f8f4,roughness:.82,side:T.DoubleSide});
     const slip=mesh(group,'Свободный край',g,mat);
     slip.userData.board=s;slip.userData.wind=lift?.69:.36;
     return {g,s,lift,slip}
@@ -319,7 +322,7 @@ export function makeBook(model,compact=false) {
     if(!slip.visible)return;
     const p=g.attributes.position.array;
     for(let k=0;k<K;k++){
-      const u=(k%(N+1))/N,x=R.p[k*3],y=R.p[k*3+1];
+      const u=(k%(N+1))/N,x=(s>0?xR:xL)[k],y=R.p[k*3+1];
       const free=air[k],extend=free*(lift?.11:.23);
       const dx=extend*u;
       p[k*3]=s*(x+dx)*C;
@@ -331,8 +334,8 @@ export function makeBook(model,compact=false) {
   function edgeRise(u,y,s){
     const v=y/1.4,tip=(1-s*v)*.5;
     const phase=2.3*s+f*7;
-    const curl=.019*u**4*(.7+.3*sin(4*y+phase))+
-      (.053*tip**5+.026*(1-tip)**6)*u**3+.011*v**8*(1-exp(-4*u));
+    const curl=.014*u**4*(.81+.19*sin(3*y+phase))+
+      (.031*tip**5+.017*(1-tip)**6)*u**3+.006*v**8*(1-exp(-4*u));
     const amount=min(1,(s>0?1-f:f)*18)*min(1,bend*3.9)*(1+.34*bend);
     return curl*amount
   }
@@ -346,12 +349,13 @@ export function makeBook(model,compact=false) {
       for(let k=i;k<K;k+=last) {
         // A slight cross-grain wave is pinned to the binding, never to the camera.
         const y=R.p[k*3+1],phase=PI*f*10,relief=(.65*bend+.23*Math.abs(f-split))*u*u;
-        const wave=relief*(.017*sin(5.4*y+2*u+phase)+.007*cos(11*y-u*3)+.003*sin(17*y+phase));
+        const wave=relief*(.012*sin(3.2*y+2*u+phase)+.003*cos(6*y-u*3));
         airR[k]=edgeRise(u,y,1);airL[k]=edgeRise(u,y,-1);
         zR[k]=base+max(.003,(R.p[k*3+2]-base-d+rise+wave+airR[k])*hinge);
         zL[k]=base+max(.003,(L.p[k*3+2]-base+d+rise-.86*wave+airL[k])*hinge);
       }
     }
+    trim(xR,zR,C,S);trim(xL,zL,C,S)
   }
   function edgeShape({g,s}) {
     const p=g.attributes.position.array,z=s<0?zL:zR,air=s<0?airL:airR;
@@ -361,12 +365,12 @@ export function makeBook(model,compact=false) {
       const leaf=Math.floor(j/3),step=j%3;
       const linear=(leaf+[0,.19,.82][step])/(count/3);
       const t=linear+.0017*sin(leaf*.785398)*sin(linear*PI);
-      const loosen=(1-t)*(.008+.014*stack);
-      const section=.0041*sin(leaf*.77)+.0022*cos(leaf*2.71)+.0031*sin(t*11)+.00083*(leaf%8-3.5);
-      const bevel=j===count?0:(step===0?-.00087:.00042);
+      const loosen=(1-t)*(.004+.008*stack);
+      const section=.0015*sin(leaf*.77)+.00064*cos(leaf*2.71)+.00125*sin(t*11)+.00029*(leaf%8-3.5);
+      const bevel=j===count?0:(step===0?-.00049:.00024);
       const ox=.116*(1-t),grain=section*(1-t*t*t*t);
       for(let i=0;i<blockRow;i++){
-        const k=blockPath[i],idx=3*(j*blockRow+i),x=R.p[k*3],y=R.p[k*3+1];
+        const k=blockPath[i],idx=3*(j*blockRow+i),x=(s>0?xR:xL)[k],y=R.p[k*3+1];
         const u=(k%(N+1))/N;
         const spread=t*air[k]*.23;
         const dx=ox*exp(-8*u)+u*(loosen+grain+bevel+spread);
@@ -404,10 +408,12 @@ export function makeBook(model,compact=false) {
     for(let j=0;j<=M;j++) {
       const v=j/M;
       let X=0,Z=0,ang=0;
+      const abscissa=(isFly?t>.5:s<0)?xL:xR;
+      const corner=abscissa[j*(N+1)+N]+1.4;
       for(let i=0;i<=N;i++) {
         const k=i+j*(N+1),n=k*3,u=i/N;
-        let x=R.p[n], y=R.p[n+1], rise=0;
-        const d=(x+upperSign*y-3.371+length)*Math.SQRT1_2;
+        let x=abscissa[k], y=R.p[n+1], rise=0;
+        const d=(x+upperSign*y-corner+length)*Math.SQRT1_2;
         if(fold>0&&d>0){
           const b=min(limit,d/radius),tail=max(0,d-radius*b);
           const moved=(radius*sin(b)+tail*cos(b)-d)*Math.SQRT1_2;
@@ -419,25 +425,25 @@ export function makeBook(model,compact=false) {
           }else{
             // Cross sections retain their arc length. The binding fixes the
             // derivative at the fold, the hand raises the lower corner first.
-            const raw=R.p[n]-R.p[n-3],mid=u-.5/N;
-            const sr=(zR[k]-zR[k-1])/raw+S,sl=(zL[k]-zL[k-1])/raw+S;
+            const mid=u-.5/N;
+            const sr=(zR[k]-zR[k-1])/(xR[k]-xR[k-1])+S,sl=(zL[k]-zL[k-1])/(xL[k]-xL[k-1])+S;
             const ar=Math.atan2(sr,C),al=PI-Math.atan2(sl,C);
             const bend=h*((1.67*cos(a)+.94)*(mid-.44)+.37*sin(PI*(1.45*mid-.48*t))-.17);
             // Pulling high twists the top edge first. Release travels diagonally
             // back to the opposite corner and damps out before the sheet lands.
             const lead=(grip-.5)*2*(v-.5),time=backwards?1-t:t;
             const lag=h*((.24+.49*mid)*lead+.086*sin(3*a+1.4*mid));
-            const flutter=.175*h*mid**2*sin(16*time-4.2*mid-3*lead)*Math.exp(-2.9*(time-.73)**2);
-            const ripple=.062*h*mid**3*sin(6*a+3*v+2*mid);
+            const flutter=.088*h*mid**2*sin(12*time-3.5*mid-2*lead)*Math.exp(-3.2*(time-.73)**2);
+            const ripple=.027*h*mid**3*sin(4*a+3*v+2*mid);
             ang=ar*(1-t)+al*t+flexibility*(.87*bend+(backwards?-1:1)*(.87*lag+flutter)+ripple+delay(mid,v)*(.24+.76*mid))*(1-exp(-8*mid))*(1-.48*angle);
             ang=Math.max(ar,Math.min(al,ang));
-            const step=raw*((1-t)*sqrt(C*C+sr*sr)+t*sqrt(C*C+sl*sl));
+            const step=blockWidth/N;
             X+=step*cos(ang);Z+=step*sin(ang)
           }
-          const twist=angle+(PI-2*angle)*t,delta=x-R.p[n];
+          const twist=angle+(PI-2*angle)*t,delta=x-abscissa[k];
           if(t>.5)rise=-rise;
           p[n]=X+delta*cos(twist)-rise*sin(twist);
-          p[n+1]=y+(.5-grip)*.125*h*u**1.65*(.68+.18*cos(PI*v))+.012*sin(2*a)*u*u;
+          p[n+1]=y+flexibility*((.5-grip)*.082*h*u**1.65*(.68+.18*cos(PI*v))+.008*sin(2*a)*u*u);
           p[n+2]=Z+delta*sin(twist)+rise*cos(twist)+offset;
         }else{
           if(!offset&&s===(backwards?-1:1)&&suction){
@@ -464,7 +470,7 @@ export function makeBook(model,compact=false) {
     const rebuild=f!==nextF||prev.open!==nextOpen||bend!==nextBend;
     const fl=clamp(o.foldL),fr=clamp(o.foldR),turning=o.turn!=null;
     f=nextF;bend=nextBend;angle=.47*nextOpen;C=cos(angle);S=sin(angle);
-    grip=clamp(o.grip??.18);backwards=o.direction===-1;flexibility=.36+clamp(o.flexLeaf??.64);
+    grip=clamp(o.grip??.18);backwards=o.direction===-1;flexibility=.36+clamp(o.flexLeaf??defaults.flexLeaf/100);
     const p=turning?(backwards?1-o.turn:o.turn):0;
     const last=suction;
     suction=turning?flexibility*(Math.min(1,p*17)*Math.exp(-((p-.105)**2)/.0067)+.15*Math.exp(-((p-.29)**2)/.0012)):0;
@@ -560,12 +566,12 @@ export function makeBook(model,compact=false) {
     local.copy(group.matrixWorld).invert().multiply(matrix);
     const face=reversed?-1:1;
     for(let i=0;i<K;i++){
-      const x=face*(2*uv[i*2]-1),y=2.8*(uv[i*2+1]-.5);
+      const x=face*(2*uv[i*2]-1),y=looseHeight*(uv[i*2+1]-.5);
       const k=curl+twist*y,a=x*k;
       // Same arc and paper thickness as the flight mesh, even on the verso.
       const dx=Math.abs(k)<.0001?x:sin(a)/k;
       const dz=Math.abs(k)<.0001?0:2*sin(a*.5)**2/k;
-      point.set(dx,y,dz+face*.0025).applyMatrix4(local);
+      point.set(dx,y,dz+face*looseThickness/2).applyMatrix4(local);
       // Contact rolls from the binding towards the fore-edge.
       const u=(i%(N+1))/N,start=.078+.055*(1-u);
       const w=ease((progress-start)/(.35-start)),j=3*i;
@@ -594,7 +600,7 @@ export function makeBook(model,compact=false) {
         const i=k*3,j=edge?blockPath[k%blockRow]*3:i;
         const level=edge?Math.floor(k/width)/(rows-1):1;
         const thick=(pile-depth)*level;
-        const x=R.p[j]+.082+(edge?.003*sin(5.2*level*rows)*(1-level):0);
+        const x=blockWidth*((j/3)%(N+1))/N+.082+(edge?.0015*sin(5.2*level*rows)*(1-level):0);
         target[i]=s*(x*C-thick*S);
         target[i+1]=R.p[j+1];
         target[i+2]=base+x*S+thick*C;

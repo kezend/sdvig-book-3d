@@ -1,6 +1,8 @@
 import * as T from 'three';
 import {areaShadow,leafShadow,stitchOcclusion,studioLight,tableLight,paperLight,inkRoughness,edgeLight} from './light.js';
 import {makeBook,makeBinding} from './book.js';
+import {defaults} from './stock.mjs';
+import {satin,silkPaper,silkRoughness,repeat} from './satin.mjs';
 import {scatter} from './scatter.js';
 import {ease,releaseLens,shortArc,spreadFrame,sceneFill} from './performance.mjs';
 import {atmosphere,maskShader,beamShader,setShader,floorShader} from './atmosphere.js';
@@ -46,7 +48,7 @@ export function studio(el,model,invalidate=()=>{}){
  const softShadow=areaShadow(innerWidth<760);
  const stitchMap={value:stitchOcclusion(model)},trace={value:Array.from({length:21},()=>new T.Vector2())};
  const pileHeight={value:new T.Vector2(.14,.14)},closingAngle={value:0};
- const paperThickness={value:.38},turnPhase={value:0};
+ const transmission={value:defaults.translucency/100},turnPhase={value:0};
  renderer.shadowMap.autoUpdate=false;
  renderer.shadowMap.needsUpdate=true;
  rim.position.set(1.3,3.9,1.58);
@@ -103,11 +105,13 @@ export function studio(el,model,invalidate=()=>{}){
  // Texture.clone() schedules an upload immediately, even when the image
  // hasn't arrived yet. Keep the two UV scales independent until decode.
  const paperBump=new T.Texture(fibre.pulp.image),clothBump=new T.Texture(fibre.linen.image);
- for(const tex of [paperBump,clothBump]){
+ const coverBump=new T.Texture(fibre.pulp.image);
+ for(const tex of [paperBump,coverBump,clothBump]){
   tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=6;
   materials.push(tex.image.decode().then(()=>{tex.needsUpdate=true;invalidate()}).catch(()=>{}))
  }
- paperBump.repeat.set(4.18,5.852);
+ coverBump.repeat.set(4.18,5.852);
+ paperBump.repeat.set(...repeat);
  const patch=(obj,ground=false)=>{
   const mat=obj.material;
   const paper=!!mat.userData.paper;
@@ -121,8 +125,8 @@ export function studio(el,model,invalidate=()=>{}){
   const seam=obj.name==='Сгибы'||obj.name==='Край';
   const receiving=paper&&!moving;
   if(yarn)mat.roughness=.89;
-  if(paper)mat.roughness=.77;
-  if(paper||cap){mat.bumpMap=paperBump;mat.bumpScale=cap?.032:.019}
+  if(paper){mat.roughness=.685;mat.bumpMap=paperBump;mat.bumpScale=.00016}
+  if(cap){mat.bumpMap=coverBump;mat.bumpScale=.032}
   if(cloth){
     mat.bumpMap=clothBump;
     mat.bumpScale=.024;mat.roughness=.81;
@@ -133,7 +137,7 @@ export function studio(el,model,invalidate=()=>{}){
   mat.onBeforeCompile=sh=>{
    Object.assign(sh.uniforms,lightingFX.uniforms,{air,closingAngle,windWeight:{value:slips?obj.userData.wind:1}});
    if(ground||receiving)sh.fragmentShader=sh.fragmentShader.replace('#include <shadowmap_pars_fragment>',softShadow);
-   Object.assign(sh.uniforms,{pileHeight,stitchMap,paperTrace:trace,opacityPaper:paperThickness,turnPhase,floorTex:surf,lightTex:flux,surfaceTex:{value:(ground||cloth)?fibre.linen:fibre.pulp}, flax:flaxAmount,flatRef:ref,layerRise:lift,caseMode:binding,raySlope:sun,brightness:gain,outerColor:backdrop,turnLight:travel});
+   Object.assign(sh.uniforms,{pileHeight,stitchMap,paperTrace:trace,opacityPaper:transmission,turnPhase,floorTex:surf,lightTex:flux,surfaceTex:{value:(ground||cloth)?fibre.linen:fibre.pulp}, flax:flaxAmount,flatRef:ref,layerRise:lift,caseMode:binding,raySlope:sun,brightness:gain,outerColor:backdrop,turnLight:travel});
    if(hasBack){sh.uniforms.reversePrint=mat.userData.back;sh.uniforms.reverseAmount=mat.userData.show}
    sh.vertexShader='varying vec3 worldSheet;varying float paperSpan;\n'+sh.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nworldSheet=(modelMatrix*vec4(transformed,1.)).xyz;paperSpan=abs(position.x);');
    if(!moving&&(paper||slips||obj.name==='Торец страницы')){
@@ -146,11 +150,11 @@ export function studio(el,model,invalidate=()=>{}){
     `)
    }
    sh.fragmentShader=[
-    studioLight,maskShader,
+    studioLight,maskShader,paper?satin:'',
     receiving?leafShadow:'',
     hasBack?'uniform sampler2D reversePrint; uniform float reverseAmount;':''
    ].join('\n')+'\n'+sh.fragmentShader;
-   if(paper||cap)sh.fragmentShader=sh.fragmentShader.replace('#include <roughnessmap_fragment>',inkRoughness);
+   if(paper||cap)sh.fragmentShader=sh.fragmentShader.replace('#include <roughnessmap_fragment>',paper?silkRoughness:inkRoughness);
    if(hasBack)sh.fragmentShader=sh.fragmentShader.replace('#include <map_fragment>',[
      '#include <map_fragment>',
      '#ifdef USE_MAP',
@@ -169,7 +173,7 @@ export function studio(el,model,invalidate=()=>{}){
      'vec3 incoming=texture2D(lightTex,clamp(projection/7.6+.5,.002,.998)).rgb;',
      'incoming=mix(incoming,vec3(.85),.053)*daylight(projection);',
      'outgoingLight=regular*incoming*brightness;',
-     ...(paper||cap?[paperLight,
+     ...(paper||cap?[paper?silkPaper:paperLight,
       moving?`
         float glow=max(0.,-dot(nWorld,lamp));
         float wrap=1.-smoothstep(.0,1.28,worldSheet.z);
@@ -193,10 +197,10 @@ export function studio(el,model,invalidate=()=>{}){
        float valleys=pow(.5+.5*cos(seamPitch*6.283185),4.);
        float section=.5+.5*cos(.78539816*seamPitch);
        float foot=exp(-abs(worldSheet.z-.034-.47*layerRise*abs(coord.x))*63.);
-       outgoingLight*=1.22-.24*valleys*rows-.1*section-.26*foot;
-       outgoingLight+=incoming*vec3(.055,.048,.034)*(1.-foot)*brightness;
+       outgoingLight*=1.16-.17*valleys*rows-.068*section-.24*foot;
+       outgoingLight+=incoming*vec3(.078,.074,.066)*(1.-foot)*brightness;
      `]:[]),
-     ...(slips?['outgoingLight*=vec3(.78,.75,.71);']:[]),
+     ...(slips?['outgoingLight*=vec3(.83,.82,.8);']:[]),
      ...(seam?[`
        // Eight gatherings are separated by recessed folds. The atlas follows
        // the actual sewing holes and the occlusion fades on the end caps.
@@ -241,14 +245,15 @@ export function studio(el,model,invalidate=()=>{}){
     ...(paper||cap?[`
       float film=pow(max(0.,dot(reflected,normalize(vec3(beam*.34,.26,.92)))),22.);
       outgoingLight+=rig.z*slit*film*vec3(.28,.29,.34)*(.16+.84*inkDepth);
-      outgoingLight+=inkDepth*.024*windowLight*brightness*max(0.,1.-rig.z);
     `]:[]),
     ...(cap?[`
+      outgoingLight+=inkDepth*.024*windowLight*brightness*max(0.,1.-rig.z);
       float varnish=seamLight.x*reach*strip*(.78+.42*fibre+.32*grain);
       outgoingLight*=1.-.43*inkDepth*inkDepth*(rig.y+rig.x*.38);
       outgoingLight+=vec3(.029,.025,.02)*varnish*(.11+.89*inkDepth);
     `]:[]),
-    'outgoingLight=shoulder(outgoingLight)*handShade(worldSheet.z);',
+    paper?'outgoingLight=shoulder(outgoingLight*.89)/.922*handShade(worldSheet.z);':
+      'outgoingLight=shoulder(outgoingLight)*handShade(worldSheet.z);',
     '#include <opaque_fragment>'
    ].join('\n'))
   }
@@ -263,7 +268,7 @@ export function studio(el,model,invalidate=()=>{}){
   ready:i=>Promise.all([...materials,...(lighting[i]||lighting[1])]),
   mount(rows,images,reverse){
    field?.dispose();
-   field=scatter(rows,images,{reverse,uniforms:lightingFX.uniforms,fibres:fibre.pulp});field.group.visible=false;scene.add(field.group)
+   field=scatter(rows,images,{reverse,uniforms:lightingFX.uniforms,fibres:fibre.pulp,transmission});field.group.visible=false;scene.add(field.group)
   },
   hands:lightingFX.hands,step:lightingFX.step,
   leafAt(x,y){
@@ -284,13 +289,13 @@ export function studio(el,model,invalidate=()=>{}){
   update(o){
    book.update(o);book.sampleBlock(pileHeight.value);cut.cover(o.cover);lift.value=o.binding?0:o.open;
    renderer.shadowMap.needsUpdate=true;
-   paperThickness.value=o.translucency??.38;
+   transmission.value=o.translucency??defaults.translucency/100;
    turnPhase.value=o.turn==null?0:1;
    if(turnPhase.value)book.sampleLeaf(trace.value);
    travel.value=o.turn==null?0:Math.sin(Math.PI*o.turn);
    for(const obj of book.group.children){
     const m=obj.material?.userData;
-    if(m?.show)m.show.value=m.back.value ? paperThickness.value*(obj.name.includes('Перелистывание')?.086+.31*travel.value:.083) : 0
+    if(m?.show)m.show.value=m.back.value ? transmission.value*(obj.name.includes('Перелистывание')?.062+.245*travel.value:.06) : 0
    }
   },
   light(i,exposure){

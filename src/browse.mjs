@@ -1,14 +1,15 @@
 import {ringDelta} from './direction.mjs';
 import {ease,sceneFill} from './performance.mjs';
+import {looseHeight} from './stock.mjs';
 
 // Projected half-page width, in viewport heights before user magnification.
 export const focusUnit=(aspect,fill,wing,crease,browsing)=>
- Math.min(fill*(.918-.065*crease)/2.8,aspect*(browsing?.88:.84)/(wing?4:2));
+ Math.min(fill*(.918-.065*crease)/looseHeight,aspect*(browsing?.88:.84)/(wing?4:2));
 
 export function limitDetail(view,width,height,wing,crease,browsing,clean){
  const unit=height*focusUnit(width/height,clean?.96:sceneFill(width,height,true),wing,crease,browsing);
  const excess=Math.max(0,view.zoom-1)*unit;
- const x=excess*(wing?2:1),y=excess*1.4;
+ const x=excess*(wing?2:1),y=excess*looseHeight/2;
  view.panX=Math.min(x,Math.max(-x,view.panX));
  view.panY=Math.min(y,Math.max(-y,view.panY))
 }
@@ -71,7 +72,7 @@ export function browsePose(out,desk,n,total,aspect,fill,pair=null){
  const perspective=1-out.z/36;
  out.x=mix(fanX,ringX)*perspective;
  out.y=(mix(fanY,ringY)+rise*h*.073)*perspective;
- out.scale=mix(fanH,ringH)/2.8*perspective;
+ out.scale=mix(fanH,ringH)/looseHeight*perspective;
  out.rx=mix(.055+.135*u*u,.04+rear*(.09+.38*tilt));
  out.ry=mix(-u*(.65+.37*aperture),-1.16*x);
  out.rz=mix(-u*(.49+.54*aperture),-.14*x);

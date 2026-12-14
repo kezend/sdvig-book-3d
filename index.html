@@ -90,7 +90,7 @@ h2,h3,p{margin:0}h2{font-size:20px;letter-spacing:-.65px;font-weight:500}h3{font
 #thumbs>.row{position:sticky;top:0;padding:20px 0;background:#161619f9;z-index:2}
 #gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(156px,1fr));gap:26px 15px;padding:15px 0 120px}
 #gallery button{display:flex;flex-direction:column;padding:10px;border-radius:12px;line-height:20px;font-variant-numeric:tabular-nums;color:#fffd}
-#gallery button.on{background:#7761ff;color:#fff}#gallery img,#gallery canvas{width:100%;object-fit:contain;display:block;aspect-ratio:5/7;background:#eee;border-radius:2px}
+#gallery button.on{background:#7761ff;color:#fff}#gallery img,#gallery canvas{width:100%;object-fit:contain;display:block;aspect-ratio:210/297;background:#eee;border-radius:2px}
 #goto{color:white;background:#ffffff15;font:inherit;padding:9px 12px;width:120px;border-radius:12px;border:1px solid var(--edge)}
 #help dl{font-size:13px;display:grid;grid-template-columns:1fr 1.05fr;row-gap:11px;line-height:1.4}
 #help dd{margin:0;color:var(--soft);text-align:right}
@@ -172,7 +172,7 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 @media(max-width:860px){#snap{bottom:115px}#snap h2,#snap p{display:none}}
 @media(max-height:560px){#snap{left:12px;bottom:54px}#snap h2,#snap p{display:none}#startMovie{margin:0;font-size:13px}}
 </style>
-<link rel="stylesheet" href="viewer/navigation.css?v=10.4">
+<link rel="stylesheet" href="viewer/navigation.css?v=10.6">
 </head>
 <body data-mode="studio">
 <div id="scene">
@@ -265,11 +265,12 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <section id="tweak" class="panel glass" hidden>
 <div class="row"><h2>Книга и свет</h2><button class="ico close" data-i="x" title="Закрыть"></button></div>
 <div id="physical">
+<p>А4 · 210 × 297 мм · Белая сатиновая бумага</p>
 <label>Подъём краёв<output></output></label><input aria-label="Подъём краёв" id="open" type="range" value="0">
-<label>Изгиб листа<output></output></label><input aria-label="Изгиб листа" id="curve" type="range" value="19">
-<label title="Ниже — плотный лист, выше — мягкий">Гибкость бумаги<output></output></label><input aria-label="Гибкость бумаги" id="flexLeaf" title="Меняет изгиб и запаздывание края при перелистывании" type="range" value="72">
+<label>Изгиб листа<output></output></label><input aria-label="Изгиб листа" id="curve" type="range" value="12">
+<label title="Ниже — плотный лист, выше — мягкий">Гибкость бумаги<output></output></label><input aria-label="Гибкость бумаги" id="flexLeaf" title="Меняет изгиб и запаздывание края при перелистывании" type="range" value="37">
 <label>Яркость света<output></output></label><input aria-label="Яркость света" id="exposure" type="range" min="45" max="155" value="100">
-<hr><label>Просвет бумаги<output></output></label><input aria-label="Просвет бумаги" type="range" id="translucency" value="38">
+<hr><label>Просвет бумаги<output></output></label><input aria-label="Просвет бумаги" type="range" id="translucency" value="12">
 <hr><div class="row"><h3>Загнуть уголок</h3><button id="unfold">Разогнуть</button></div>
 <div class="tray" id="corners"><button data-corner="LT">↖</button><button data-corner="RT">↗</button><button data-corner="LB">↙</button><button data-corner="RB" class="on">↘</button></div>
 <label>Сгиб<output></output></label><input aria-label="Сгиб" id="fold" type="range" value="0">
@@ -350,6 +351,6 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <script id="photos" type="application/json">["art/still-0.jpg?v=d99af5a00d10", "art/still-1.jpg?v=d99af5a00d10", "art/still-2.jpg?v=d99af5a00d10", "art/still-3.jpg?v=d99af5a00d10", "art/still-4.jpg?v=d99af5a00d10", "art/still-5.jpg?v=d99af5a00d10", "art/still-6.jpg?v=d99af5a00d10"]</script>
 
 <script defer src="viewer/hands.js?v=8.0"></script>
-<script defer src="viewer/space.js?v=10.5"></script>
+<script defer src="viewer/space.js?v=10.7"></script>
 
 </body></html>

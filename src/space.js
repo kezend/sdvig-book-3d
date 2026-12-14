@@ -9,6 +9,7 @@ import {foley} from './foley.mjs';
 import {formations,timeline,ease,shortArc} from './performance.mjs';
 import {proofSet} from './proofs.js';
 import {limitDetail} from './browse.mjs';
+import {aspect as pageRatio,defaults,fitPrint,printScale} from './stock.mjs';
 const $=id=>document.getElementById(id), all=q=>Array.from(document.querySelectorAll(q)),on=(id,fn)=>$(id).onclick=fn;
 const paths={
 sun:'M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6 6M18 18L19 19M5 19L6 18M18 6L19 5M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0',
@@ -592,14 +593,18 @@ on('prevCue',()=>stepCue(-1));on('nextCue',()=>stepCue(1));
 $('clock40').oninput=()=>{if(film&&!film.loading)renderCue(val('clock40'))};
 function restorePaper(){
  try{
-  const values=JSON.parse(localStorage.getItem('sdvig-paper-v1')||'{}');
-  for(const id of ['curve','open','flexLeaf','translucency','exposure']){
+  const saved=localStorage.getItem('sdvig-paper-v2');
+  const values=JSON.parse(saved||localStorage.getItem('sdvig-paper-v1')||'{}');
+  if(!saved&&values.curve===19&&values.flexLeaf===72&&values.translucency===38){
+   for(const id of ['curve','flexLeaf','translucency'])delete values[id]
+  }
+  for(const id of Object.keys(defaults)){
    if(Number.isFinite(values[id]))range(id,clamp(values[id],+($(id).min||0),+($(id).max||100)))
   }
  }catch{}
 }
 function rememberPaper(){
- try{localStorage.setItem('sdvig-paper-v1',JSON.stringify(Object.fromEntries(['curve','open','flexLeaf','translucency','exposure'].map(id=>[id,val(id)]))))}catch{}
+ try{localStorage.setItem('sdvig-paper-v2',JSON.stringify(Object.fromEntries(Object.keys(defaults).map(id=>[id,val(id)]))))}catch{}
 }
 
 let view={...views.case},focusKey='case',dolly=null;
@@ -622,12 +627,13 @@ function range(id,n){const el=$(id);if(n!=null)el.value=n;const lo=Number(el.get
 function select(q,key,v){all(q).forEach(b=>{const yes=b.dataset[key]===String(v);b.classList.toggle('on',yes);b.setAttribute('aria-pressed',yes)})}
 function canvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
 function fit(img,sp,right,w=1400){
- const c=canvas(w,Math.round(w*1.4)),ctx=c.getContext('2d'),sw=img.width/(sp?2:1),sh=img.height,r=Math.min(w/sw,c.height/sh);
+ const c=canvas(w,Math.round(w/pageRatio)),ctx=c.getContext('2d'),sw=img.width/(sp?2:1),sh=img.height,r=Math.min(w/sw,c.height/sh);
  ctx.fillStyle='white';ctx.fillRect(0,0,w,c.height);ctx.imageSmoothingQuality='high';
  ctx.drawImage(img,sp&&right?sw:0,0,sw,sh,(w-sw*r)/2,(c.height-sh*r)/2,sw*r,sh*r);return c
 }
 function texture(record,p){
  const tex=new T.Texture(record.image);tex.userData.page=p;tex.colorSpace=T.SRGBColorSpace;
+ if(p!==1)fitPrint(tex);
  tex.anisotropy=Math.min(8,space.maxAnisotropy);tex.needsUpdate=true;record.map=tex
 }
 function loadPage(p){
@@ -704,8 +710,8 @@ function linkContents(visible){
   a.href=urlFor({mode:'read',page:n,one});
   a.title=label;a.setAttribute('aria-label',label);a.draggable=false;
   a.style.left=100*(visible.indexOf(2)+x/432)/count+'%';
-  a.style.top=100*y/605+'%';a.style.width=100*(408-x)/(432*count)+'%';
-  a.style.height=100*21.5/605+'%';
+  a.style.top=100*(.5+(y/605-.5)/printScale)+'%';a.style.width=100*(408-x)/(432*count)+'%';
+  a.style.height=100*21.5/(605*printScale)+'%';
   a.onclick=e=>{
    if(a.moved){a.moved=false;e.preventDefault();return}
    if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
@@ -736,7 +742,7 @@ function transform(){
    bindingTravel:mode==='orbit'&&!film?dolly?.binding:null,view,show:performanceFrame});return
  }
  if(mode==='read'){
-  const w=$('flat').firstElementChild,ratio=ids(page).filter(valid).length===1?5/7:10/7;
+  const w=$('flat').firstElementChild,ratio=pageRatio*(ids(page).filter(valid).length===1?1:2);
   const clean=document.body.classList.contains('clean');
   const h=Math.max(120,Math.min(innerHeight-(clean?18:innerWidth<=860&&innerHeight>590?253:innerHeight<590?132:177),(innerWidth-22)/ratio));
   w.style.width=h*ratio+'px';w.style.height=h+'px';
@@ -938,14 +944,14 @@ function tick(now){
     }
    }
    if(wind[0]+wind[1]>.0001){
-    wind[2]+=dt*.016;
-    for(let i=0;i<2;i++)wind[i]*=Math.exp(-dt/163);
+    wind[2]+=dt*.011;
+    for(let i=0;i<2;i++)wind[i]*=Math.exp(-dt/141);
     if(wind[0]+wind[1]<=.0001)wind.fill(0);
     dirty=true
    }
    if(playing&&!reduced){
     const side=playing.dir>0?1:0;
-    wind[side]=Math.max(wind[side],.074*Math.sin(Math.PI*playing.progress)**2)
+    wind[side]=Math.max(wind[side],(.018+.042*amount('flexLeaf'))*Math.sin(Math.PI*playing.progress)**2)
    }
   }
   if(drag?.pending)pullSheet(drag);
@@ -966,7 +972,7 @@ function tick(now){
     if(m>=1){
      if(a.finish)page=a.target;
      const side=a.dir*(a.finish?-1:1);
-     if(!reduced)wind[side>0?1:0]=a.duration<200?.126:.068;
+     if(!reduced)wind[side>0?1:0]=(a.duration<200?.084:.046)*(.45+.65*amount('flexLeaf'));
      audio.play('land',side*.51,a.duration<200?.7:1);present()
     }
     else positionTurn(a,lerp(a.start,a.finish,.5-.5*Math.cos(m*Math.PI)))
@@ -1049,7 +1055,7 @@ for(const id of ['open','curve','flexLeaf','translucency','exposure','fold','int
  }
 }
 on('unfold',()=>{relax=null;dogears.delete(folio(first(page)));dogears.delete(folio(first(page)+1));reflectCorner();sync()});
-on('reset',()=>{range('open',0);range('curve',19);range('flexLeaf',72);range('translucency',38);range('exposure',100);rememberPaper();shade(look);sync()});
+on('reset',()=>{for(const [id,value] of Object.entries(defaults))range(id,value);rememberPaper();shade(look);sync()});
 on('zoom',()=>{resetCamera()});on('plus',()=>zoomTo(zoom*1.24));on('minus',()=>zoomTo(zoom/1.24));
 on('prev',()=>turn(-1));on('next',()=>turn(1));on('play',()=>{if(paused)hands.resume();auto(!autoplay);if(autoplay&&!valid(next(1)))go(1,false)});
 function clean(){document.body.classList.toggle('clean');dirty=true}

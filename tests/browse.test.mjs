@@ -6,6 +6,7 @@ import {backOf,leafNumber,lightTable,ringDelta,spreadSequence} from '../src/dire
 import {pdfLayout} from '../src/pdf-layout.mjs';
 import {browsePose,limitDetail} from '../src/browse.mjs';
 import {scatter} from '../src/scatter.js';
+import {looseHeight} from '../src/stock.mjs';
 
 const keys=['fan','ring'];
 test('zoomed inspection keeps the print reachable and recentres exactly at fit',()=>{
@@ -66,7 +67,7 @@ test('both pages share a hinge, focus and fold at every spread and both ends of 
     assert.equal(d.selected,l);assert.equal(left.scale.x,right.scale.x);
     assert.equal(left.material.uniforms.ink.value.image.n,l);
     assert.equal(right.material.uniforms.ink.value.image.n,r);
-    for(const y of [-1.4,0,1.4]){
+    for(const y of [-looseHeight/2,0,looseHeight/2]){
      assert.ok(edge(left,1,y).distanceTo(edge(right,-1,y))<.002*left.scale.x)
     }
     assert.ok(left.position.x<0&&right.position.x>0)
