@@ -1,3 +1,5 @@
+import {formations} from './performance.mjs';
+const flightViews=['case','seam','reverse',...formations];
 // Public URLs are relative to the document, including under a Pages project path.
 export const slug = {read:'reading',studio:'studio',spine:'binding',orbit:'flight',shot:'frames',plan:'flatplan'};
 export const names = {read:'Чтение',studio:'Студия',spine:'Переплёт',orbit:'Полёт',shot:'Кадры',plan:'Флэтплан'};
@@ -29,7 +31,7 @@ export function hashFor({mode,page=1,one=false,look=1,focus='case',individual=fa
  if(mode==='shot')return root+'/'+(look+1);
  const light=look>=0&&look<4&&look!==1?'?light='+(look+1):'';
  if(mode==='spine')return root+'/'+focus+light+(page===114?'':(light?'&':'?')+'page='+page);
- if(mode==='orbit'&&['case','seam','reverse'].includes(angle))return root+'/'+page+light+(light?'&':'?')+'view='+angle;
+ if(mode==='orbit'&&flightViews.includes(angle))return root+'/'+page+light+(light?'&':'?')+'view='+angle;
  if(mode==='read'){
   if(one)return root+'/'+page;
   const pair=spreadAt(page,count,split);
@@ -50,6 +52,6 @@ export function parseHash(hash,count=125,narrow=false){
  const one=mode==='read'?!pair&&(!!value||name==='page'||name==='toc'||name==='contents'||narrow):narrow;
  const look=mode==='shot'?bounded(segment,7,2)-1:bounded(opts.get('light'),4,2)-1;
  const focus=['case','seam','macro','top'].includes(segment)?segment:'case';
- const angle=mode==='orbit'&&['case','seam','reverse'].includes(opts.get('view'))?opts.get('view'):'spread';
+ const angle=mode==='orbit'&&flightViews.includes(opts.get('view'))?opts.get('view'):'spread';
  return {mode,angle,top:mode==='studio'&&opts.get('view')==='top',page:mode==='spine'?bounded(opts.get('page')||'',count,114):mode==='shot'?Math.min(count,114):page,one,look,focus,individual:opts.get('view')==='pages'};
 }

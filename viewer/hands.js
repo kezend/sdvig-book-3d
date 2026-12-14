@@ -25,9 +25,14 @@
     const raised=ext.every(Boolean) && p[9].y < p[0].y - span*.31 && p[12].y < p[9].y - span*.25;
     const gap=d(4,8)/span;
     const poised=!ext[1]&&!ext[2]&&!ext[3] && (ext[0] || gap<.63 || d(8,0)>d(6,0)-span*.17);
-    return {x:center.x/aspect,y:center.y/aspect,span:span/aspect,gap,raised,poised};
+    // A pinched index finger stays above the knuckles. For a fist all
+    // fingertips must curl back into the palm, independent of hand rotation.
+    const fist=!ext.some(Boolean) && [8,12,16,20].every(i=>
+      d(i,0)<1.07*d(i-3,0) && d(i,i-3)<.8*span);
+    return {x:center.x/aspect,y:center.y/aspect,span:span/aspect,gap,raised,poised,
+      fist,open:ext.filter(Boolean).length>=3};
   };
-  function recognizer({next=none,prev=none,zoom=none,status=none,paused=none}={}) {
+  function singleHand({next=none,prev=none,zoom=none,status=none,paused=none}={}) {
     let trail=[],last=null,hold=null,latched=false,quiet=null,release=0;
     let frozen=false,lastTurn=-Infinity,turning=false,lastVisible=-Infinity;
     let pinch=null,palmClear=false,feedbackUntil=-1;
@@ -114,7 +119,64 @@
       }
       return 'tracking'
     }
-    return {push,resume,get paused(){return frozen}};
+    return {push,resume,reset,get paused(){return frozen}};
+  }
+  function recognizer(args={}) {
+    const single=singleHand(args),status=args.status||none;
+    let pair=null,fist=null,lastPair=-Infinity,blockUntil=-Infinity,lastFist=-Infinity;
+    let latched=false;
+    function pushFrame(sets,t,aspect=4/3){
+      const hands=sets.map(m=>handSignature(m,aspect)).filter(Boolean);
+      if(hands.length!==1 || !hands[0].fist){
+        if(t-lastFist>170){fist=null;latched=false}
+      }
+      if(hands.length===2 && args.spread){
+        single.reset();
+        const [a,b]=hands;
+        const gap=Math.abs(a.x-b.x);
+        const flat=Math.abs(a.y-b.y)<.29;
+        if(!a.open || !b.open || !flat || t-lastPair>240 || t<=lastPair)pair=null;
+        lastPair=t;
+        if(!a.open || !b.open || !flat || t<blockUntil)return 'pair';
+        if(!pair)pair=[];
+        pair.push({gap,t});
+        // A user can hold the palms still for several seconds before
+        // gathering. Keep a rolling window rather than expiring mid-gesture.
+        while(pair.length&&t-pair[0].t>1250)pair.shift();
+        // Use the distance, never handedness. MediaPipe can swap detections
+        // when the palms approach one another or overlap for a frame.
+        const change=gap-pair[0].gap;
+        const outward=change>.20 && gap>.44, inward=change<-.20 && gap<.37;
+        if((outward||inward) && t-pair[0].t>=100 && pair.length>=3){
+          if(single.paused)single.resume();
+          pair=null;blockUntil=t+600;
+          args.spread(outward);
+          status(outward?'Разлёт':'Сборка','tracking');
+          return outward?'spread':'gather'
+        }
+        status('Две ладони · разведи или сведи руки','tracking');
+        return 'pair'
+      }
+      // Suppress a false swipe/pause as one hand exits before the other.
+      if(t-lastPair<300 || t<blockUntil)return 'cooldown';
+      if(args.finish && hands.length===1 && hands[0].fist){
+        const q=hands[0];
+        single.reset();
+        if(!fist || t-lastFist>190 || pointDist(fist,q)>.08)fist={...q,t};
+        lastFist=t;
+        if(!latched && t-fist.t>=560){
+          latched=true;
+          if(single.paused)single.resume();
+          args.finish();status('Книга закрыта · взмах, чтобы открыть','tracking');
+          return 'finish'
+        }
+        return 'fist'
+      }
+      if(t-lastFist<180)return 'cooldown';
+      return single.push(sets[0],t,aspect)
+    }
+    return {push:(marks,t,aspect)=>pushFrame(marks?[marks]:[],t,aspect),
+      pushFrame,resume:single.resume,get paused(){return single.paused}};
   }
   const bytesOf = source=>{
     if(typeof source==='string'){
@@ -154,21 +216,21 @@
       })();
       check();
       const engine=await sdk.HandLandmarker.createFromOptions(paths,{
-        baseOptions:{modelAssetBuffer:modelBuffer,delegate:'CPU'},runningMode:'VIDEO',numHands:1,
+        baseOptions:{modelAssetBuffer:modelBuffer,delegate:'CPU'},runningMode:'VIDEO',numHands:2,
         minHandDetectionConfidence:.55,minHandPresenceConfidence:.53,minTrackingConfidence:.55
       });
       if(signal.aborted){engine.close();check()}
       return engine
     }finally{urls.forEach(value=>URL.revokeObjectURL(value))}
   }
-  function paint(c,video,p,frozen){
+  function paint(c,video,sets,frozen){
     if(!c)return;
     const w=video.videoWidth||640,h=video.videoHeight||480;
     if(c.width!==w || c.height!==h){c.width=w;c.height=h}
     const g=c.getContext('2d');
     if(!g)return;
     g.clearRect(0,0,w,h);
-    if(!p)return;
+    for(const p of sets){
     const a=p.map(q=>[(1-q.x)*w,q.y*h]),k=w/640;
     g.lineWidth=3*k;g.lineJoin='round';g.lineCap='round';g.strokeStyle=frozen?'#ffd179':'rgba(255,255,255,.77)';
     g.beginPath();
@@ -177,6 +239,7 @@
     for(const i of [0,4,8,12,16,20]){
       g.beginPath();g.arc(...a[i],(i===4||i===8?8:5)*k,0,Math.PI*2);
       g.fillStyle=frozen?'#ffd179':i===4||i===8?'#caff95':'#fff';g.fill();
+    }
     }
   }
   function create(args){
@@ -242,9 +305,9 @@
             lastVideo=video.currentTime;stamp=t;
             try{
               const result=model.detectForVideo(video,t);
-              const p=result.landmarks?.[0];
-              rec.push(p,t,video.videoWidth/(video.videoHeight||1));
-              if(current())paint(canvas,video,p,rec.paused);
+              const sets=result.landmarks||[];
+              rec.pushFrame(sets,t,video.videoWidth/(video.videoHeight||1));
+              if(current())paint(canvas,video,sets,rec.paused);
             }catch{
               if(current())error('Не удалось распознать руку. Перезапусти камеру.');
               return

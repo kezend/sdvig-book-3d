@@ -1,6 +1,8 @@
 import * as T from 'three';
 import {areaShadow,leafShadow,stitchOcclusion,studioLight,tableLight,paperLight,inkRoughness,edgeLight} from './light.js';
 import {makeBook,makeBinding} from './book.js';
+import {scatter} from './scatter.js';
+import {ease} from './performance.mjs';
 export const looks=[
  {name:'Луч',base:0x44444a,key:0xffeed8,loc:[-3.9,1.39,3.91],power:2.12,sky:0xdbebff,fill:1.06,edge:0x8bb5ff,rim:.80,bg:0x10141d,yaw:.37,tilt:.63},
  {name:'Лён',base:0xc4ac8d,key:0xffefde,loc:[-3.4,2.13,3.1],power:1.76,sky:0xfffaff,fill:1.32,edge:0xe1ebff,rim:.84,bg:0x73614b,yaw:-.255,tilt:.757},
@@ -193,8 +195,14 @@ export function studio(el,model,invalidate=()=>{}){
  for(const parent of [book.group,cut.group])parent.traverse(o=>{if(o.isMesh)patch(o)});
 
  const ray=new T.Raycaster();
+ let field=null,currentLight=looks[1],lastShut=0;
  el.appendChild(renderer.domElement);
  const api={
+  mount(rows,images){
+   field?.dispose();
+   field=scatter(rows,images);field.group.visible=false;scene.add(field.group)
+  },
+  unmount(){field?.dispose();field=null},
   maxAnisotropy:renderer.capabilities.getMaxAnisotropy(),
   resize(){
    renderer.setPixelRatio(Math.min(devicePixelRatio||1,2,Math.sqrt(5200000/innerWidth/innerHeight)));
@@ -214,7 +222,7 @@ export function studio(el,model,invalidate=()=>{}){
    }
   },
   light(i,exposure){
-   const s=looks[i];
+   const s=looks[i];currentLight=s;
    gain.value=exposure;flaxAmount.value=i===1?1:0;
    const mat=floor.material;
    mat.bumpMap=i===1?fibre.linen:grain;
@@ -254,23 +262,42 @@ export function studio(el,model,invalidate=()=>{}){
    return {...h,axis:span>1?{x:dx/span,y:dy/span,span}:{x:1,y:0,span:innerWidth}}
   },
   render(o){
-   const {yaw,tilt,zoom,panX,panY,orbit,open,spine,view}=o;
-   if(book.group.visible===spine)renderer.shadowMap.needsUpdate=true;
+   const {orbit,open,view,show}=o;
+   let {yaw,tilt,zoom,panX,panY}=o;
+   const progress=show?.expanded||0,pull=ease(progress),shut=show?.shut||0;
+   const spine=o.spine||shut>=.995;
+   const bodyScale=1-ease((progress-.115)/.45);
+   if(book.group.visible!==(!spine&&bodyScale>0)||lastShut!==shut||bodyScale!==book.group.scale.x)renderer.shadowMap.needsUpdate=true;
+   book.shut(shut);lastShut=shut;
+   book.group.scale.setScalar(bodyScale);
+   book.group.position.z=-5*(1-bodyScale);
    bounce.intensity=orbit?2.38:0;
    scene.background.set(orbit?0x000000:backdrop.value);
-   book.group.visible=!spine;cut.group.visible=!!spine;binding.value=spine?1:0;
+   book.group.visible=!spine&&bodyScale>0;cut.group.visible=!!spine;binding.value=spine?1:0;
    const narrow=innerWidth<=860&&innerHeight>590;
    const clean=document.body.classList.contains('clean');
    const fill=clean?.93:Math.max(.4,Math.min(.82,1-((narrow?251:156)+(orbit?52:0))/innerHeight));
-   const focus=spine?view.seam:0,top=spine?view.top:0;
+   if(field){
+    field.group.visible=progress>0;
+    if(progress)field.update(show,camera.aspect,clean?.96:fill,currentLight,gain.value)
+   }
+   const focus=o.spine?view.seam:0,top=o.spine?view.top:0;
    const baseHeight=Math.max((2.29+.76*top)/fill,(3.98-1.62*top)/camera.aspect);
-   const size=spine?T.MathUtils.lerp(orbit?Math.max(3.52/fill,3.84/camera.aspect):baseHeight,Math.max(.76/fill,1.34/camera.aspect),focus):
-    Math.max((orbit?3.99:3.71)/fill,(orbit?5.06:4.69)/camera.aspect);
-   const d=size/(2*Math.tan(camera.fov*Math.PI/360));
+   const size=o.spine?T.MathUtils.lerp(orbit?Math.max(3.52/fill,3.84/camera.aspect):baseHeight,Math.max(.76/fill,1.34/camera.aspect),focus):
+    Math.max((orbit?3.99:3.71)/fill,(orbit?(camera.aspect<1?5.61:5.06):4.69)/camera.aspect);
+   const blend=T.MathUtils.lerp;
+   const d=blend(size,Math.max(3.56/fill,3.8/camera.aspect),shut)/(2*Math.tan(camera.fov*Math.PI/360));
+   if(pull||shut){
+    const towards=(a,b)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*(pull||shut);
+    yaw=towards(yaw,shut?-.61:0);tilt=towards(tilt,shut?.67:0);
+    zoom=blend(zoom,shut?1.05:show.zoom,pull||shut);
+    panX=blend(panX,shut?0:show.panX,pull||shut);panY=blend(panY,shut?0:show.panY,pull||shut)
+   }
    const a=Math.sin(yaw),b=Math.cos(yaw),c=Math.cos(tilt),s=Math.sin(tilt);
-   const target=spine?new T.Vector3(-.061-.931*focus,-.048-.487*focus,.087):new T.Vector3(0,-.061,.12+.47*open);
+   const target=o.spine?new T.Vector3(-.061-.931*focus,-.048-.487*focus,.087):new T.Vector3(0,-.061,.12+.47*open);
+   target.lerp(new T.Vector3(-.061,-.048,.087),shut).multiplyScalar(1-pull);
    // A turn moves the sheet, never the camera in the studio.
-   const dist=d;
+   const dist=blend(d,36,pull);
    camera.up.set(-a*c,b*c,s);
    camera.position.set(a*s*dist,-b*s*dist,c*dist).add(target);
    camera.lookAt(target);

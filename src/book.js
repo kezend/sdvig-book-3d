@@ -182,13 +182,14 @@ export function makeBook(model,compact=false) {
     geo.setAttribute('color',new T.BufferAttribute(rgb,3));
     geo.setAttribute('uv',new T.BufferAttribute(uv,2));
     const face=mesh(group,label,geo,paper(T.FrontSide));
-    const obj={s,geo,face};face.material.userData.paper=true;
+    const obj={s,geo,face};face.material.userData.paper=true;face.userData.board=s;
     if(withBack) {
       const b=new T.BufferGeometry();
       b.setIndex(geo.getIndex());
       for(const name of ['position','normal','color']) b.setAttribute(name,geo.attributes[name]);
       b.setAttribute('uv',new T.BufferAttribute(uvBack,2));
       obj.verso=mesh(group,label+' · оборот',b,paper(T.BackSide),false);
+      obj.verso.userData.board=s;
       face.material.userData.back={value:null};obj.verso.material.userData.back={value:null};
       obj.verso.material.userData.paper=true;
     }
@@ -235,7 +236,7 @@ export function makeBook(model,compact=false) {
     const g=geometry(p,ids);g.setAttribute('uv',new T.BufferAttribute(uv,2));
     g.setAttribute('color',new T.BufferAttribute(rgb,3));
     const mat=new T.MeshStandardMaterial({map:stripe,color:0xfff9ed,roughness:.86,vertexColors:true,side:T.DoubleSide});
-    mesh(group,'Срез листов',g,mat);
+    mesh(group,'Срез листов',g,mat).userData.board=s;
     return {g,s};
   }
   const edges=[cutEdge(-1),cutEdge(1)];
@@ -246,6 +247,7 @@ export function makeBook(model,compact=false) {
     const g=geometry(v,ids);
     const m=new T.MeshStandardMaterial({color:0xfffbef,roughness:.84,side:T.DoubleSide});
     const border=mesh(group,'Торец страницы',g,m,false);
+    border.userData.board=leaf.s;
     const back=leaf.verso.geometry;
     back.setAttribute('position',leaf.geo.attributes.position.clone().setUsage(T.DynamicDrawUsage));
     leaf.rim=border;
@@ -273,6 +275,7 @@ export function makeBook(model,compact=false) {
     const src=s<0?L:R,g=geometry(src.p,src.i);
     const mat=new T.MeshStandardMaterial({color:lift?0xfff9ec:0xf5efdf,roughness:.87,side:T.DoubleSide});
     const slip=mesh(group,'Свободный край',g,mat);
+    slip.userData.board=s;
     return {g,s,lift,slip}
   }));
   function floatSheet({g,s,lift,slip}){
@@ -480,5 +483,29 @@ export function makeBook(model,compact=false) {
     const middle=Math.round(M/2)*(N+1)+N;
     out.set(zL[middle]-airL[middle],zR[middle]-airR[middle]);
   }
-  return {group,update,hit,sampleLeaf,sampleBlock};
+  // Fold the complete left stack about the centre of the sewn block.
+  // Use temporary matrices so even a dog-ear and a raised cover survive
+  // a performance. The exact closed model takes over at the last frame.
+  const hinges3D=[new T.Matrix4(),new T.Matrix4()],pivot=new T.Matrix4();
+  let hinged=false;
+  function shut(t){
+    if(!t&&!hinged)return;
+    hinged=t>0;
+    const z=.0875;
+    for(let i=0;i<2;i++){
+      const m=hinges3D[i].makeRotationY((i?angle:PI-angle)*t);
+      m.premultiply(pivot.makeTranslation(-1.07*t,0,z));
+      m.multiply(pivot.makeTranslation(0,0,-z))
+    }
+    for(const obj of group.children){
+      obj.updateMatrix();
+      obj.matrixAutoUpdate=!hinged;
+      if(hinged){
+        const side=obj.userData.board;
+        if(side)obj.matrix.premultiply(hinges3D[side>0?1:0]);
+        else obj.matrix.elements[12]-=.993*t
+      }
+    }
+  }
+  return {group,update,hit,sampleLeaf,sampleBlock,shut};
 }

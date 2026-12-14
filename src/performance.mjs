@@ -1,0 +1,78 @@
+// The spread is an address. A performance only moves prints in 3D space.
+// No page data, page number or editor layout is mutated by the timeline.
+export const formations=['archive','tunnel','wave'];
+export const duration=2350, closeTime=2380;
+export const clamp01=x=>Math.min(1,Math.max(0,x));
+export function ease(x){
+ const t=clamp01(x);
+ return t*t*(3-2*t)
+}
+export function timeline(reduced=false){
+ let target='wave',clock=0,travel=0,expanded=0,closing=0,goal='book',moving=!reduced;
+ let mix=1,weights=[0,0,1],from=weights;
+ return {
+  get target(){return target},
+  get goal(){return goal},
+  get moving(){return moving},
+  get active(){return goal==='out'||expanded>0},
+  get finale(){return goal==='closed'||closing>0},
+  get running(){return goal==='closed'?closing<1:goal==='out'?
+   closing>0||expanded<1||mix<1||moving:expanded>0||closing>0},
+  pause(){moving=!moving},
+  show(key){
+   const index=formations.indexOf(key);
+   if(index===-1)return;
+   if(key!==target){
+    from=weights.slice();mix=expanded>0&&!reduced?0:1;target=key;
+    if(mix===1)weights=formations.map(name=>Number(name===key))
+   }
+   if(goal!=='out')moving=!reduced;
+   goal='out';
+   if(reduced){expanded=1;closing=0}
+  },
+  gather(close=false){
+   goal=close?'closed':'book';
+   if(reduced){expanded=0;closing=close?1:0}
+  },
+  reset(){
+   expanded=closing=clock=travel=0;goal='book';mix=1;
+   weights=formations.map(name=>Number(name===target))
+  },
+  tick(ms){
+   if(goal!=='closed'&&closing>0)closing=clamp01(closing-ms/1380);
+   else if(goal!=='out'&&expanded>0)expanded=clamp01(expanded-ms/1760);
+   else if(goal==='closed')closing=clamp01(closing+ms/closeTime);
+   else if(goal==='out')expanded=clamp01(expanded+ms/duration);
+   if(mix<1){
+    mix=clamp01(mix+ms/1450);
+    const t=ease(mix);
+    weights=from.map((w,i)=>w+(Number(formations[i]===target)-w)*t)
+   }
+   if(moving&&expanded>0){
+    clock+=ms/1000;
+    travel+=ms/1000*ease((weights[1]-.7)/.3)*ease((expanded-.7)/.3)
+   }
+   if(!expanded||!weights[1])travel=0;
+   if(!expanded&&goal!=='out'){clock=0;mix=1;weights=formations.map(name=>Number(name===target))}
+   return {expanded,clock,travel,weights,shut:ease(closing/.52),dark:ease((closing-.67)/.33)}
+  }
+ }
+}
+
+// Keep spread pairs together including the unprinted side opposite a solo leaf.
+export function gridLayout(rows,aspect,fill){
+ const cols=Math.min(rows.length,Math.max(1,Math.round(Math.sqrt(rows.length*aspect/fill*3.55/4.58))));
+ const lines=Math.ceil(rows.length/cols);
+ const scale=Math.min(15.96*aspect*.935/(4.58*cols+.5),15.96*fill/(3.55*lines+.5));
+ const layout=[];
+ for(let i=0;i<rows.length;i++){
+  const row=Math.floor(i/cols),col=i%cols;
+  const n=Math.min(cols,rows.length-row*cols);
+  const x=(col+(row%2?cols-n:0)-(cols-1)/2)*4.58;
+  for(const [j,p] of rows[i].entries()){
+   const side=rows[i].length>1?j*2-1:p===1&&rows.length>1?1:0;
+   layout.push({p,x:(x+side*1.012)*scale,y:((lines-1)/2-row)*3.55*scale,row,scale})
+  }
+ }
+ return layout
+}
