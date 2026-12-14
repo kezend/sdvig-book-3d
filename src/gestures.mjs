@@ -11,6 +11,7 @@ export function paperGesture(hit,dx,dy){
  // A diagonal pull toward the centre bends a corner. A lateral swipe on
  // exactly the same corner has the same meaning as on the rest of the page.
  if(dogear(hit)&&-across*hit.side>0&&down*(hit.v>.5?1:-1)>Math.abs(across)*.52)return 'fold';
+ if(hit.u>.875&&!dogear(hit)&&Math.abs(down)>Math.abs(across)*1.75)return 'riffle';
  if(Math.abs(across)>=Math.abs(down)*.72)return 'flip';
  return 'pan'
 }

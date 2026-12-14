@@ -1,0 +1,92 @@
+import {ease,clamp01} from './performance.mjs';
+import {leftSlot,folioAt} from './pdf-layout.mjs';
+
+export const deskViews=['table','glass'];
+export const isDesk=key=>deskViews.includes(key);
+export const specialView=key=>isDesk(key)||key==='show';
+export function backOf(p,total,split){
+ if(p<1||p>total)return 0;
+ const l=leftSlot(split,p),n=folioAt(split,folioAt(split,l)===p?l-1:l+2);
+ return n>=1&&n<=total?n:0
+}
+
+// Store offsets in page widths. Resizing the viewport cannot reorder prints
+// or rescale the amount of overlap between two sheets.
+export function lightTable(reduced=false){
+ let z=0;
+ const marks=new Map();
+ function leaf(p){
+  if(!marks.has(p))marks.set(p,{x:0,y:0,dx:0,dy:0,order:0,lift:0,turn:0,back:false,focus:0});
+  return marks.get(p)
+ }
+ const rest={level:0,glass:0,selected:0,hover:0,held:0,close:0,active:false,lit:false};
+ const api={...rest,marks,leaf,
+  enter(key,p){
+   api.active=true;api.lit=key==='glass';
+   if(!api.selected)api.select(p)
+  },
+  select(p){
+   if(!p)return;
+   api.selected=p;
+   const obj=leaf(p);obj.order=++z;
+   if(api.close)api.close=p
+  },
+  flip(){
+   if(!api.selected)return;
+   const a=leaf(api.selected);a.back=!a.back
+  },
+  clear(){
+   api.close=api.held=api.hover=0;
+   for(const a of marks.values()){a.dx=a.dy=0;a.back=false}
+  },
+  leave(){api.active=false;api.lit=false;api.held=api.hover=api.close=0},
+  reset(){marks.clear();z=0;Object.assign(api,rest)},
+  step(ms){
+   let changed=false;
+   const follow=(o,key,to,period)=>{
+    const d=to-o[key];if(d===0)return;
+    const r=reduced?1:1-Math.exp(-ms/period);
+    o[key]=Math.abs(d)<.0006?to:o[key]+d*r;
+    changed=true
+   };
+   follow(api,'level',+api.active,135);
+   follow(api,'glass',+api.lit,120);
+   if(api.hover)leaf(api.hover);
+   for(const [p,a] of marks){
+    follow(a,'x',a.dx,p===api.held?23:110);
+    follow(a,'y',a.dy,p===api.held?23:110);
+    follow(a,'turn',+a.back,126);
+    follow(a,'focus',+(api.close===p),108);
+    follow(a,'lift',p===api.held?1:p===api.hover&&!api.close?.68:p===api.selected?.19:0,96)
+   }
+   return changed
+  }
+ };
+ return api
+}
+
+export const cues=[0,5,10,15,22,28,34,40];
+// Absolute cues keep scrubbing, pause and slow frames deterministic. Travel
+// can continue while the camera is inside the helix, never while gathering.
+export function score(t,p){
+ t=clamp01(t/40)*40;
+ const ramp=(a,b)=>ease((t-a)/(b-a));
+ const tunnel=ramp(20.3,22.9)*(1-ramp(26.9,29.4)),archive=ramp(26.9,29.4);
+ const level=ramp(27.5,29.5),focus=ramp(30,32);
+ const desk={level,glass:ramp(28,30)*(1-ramp(34,35.7)),selected:p,
+   marks:new Map([[p,{x:0,y:0,order:2,turn:0,lift:focus,focus}]]),hover:0};
+ return {
+   t,weights:[archive,tunnel,Math.max(0,1-tunnel-archive)],clock:t,
+   expanded:ramp(15,18.55)*(1-ramp(34,36.98)),travel:Math.max(0,t-21.7)*1.47,
+   shut:1-ramp(11.25,14.55)+ramp(37,39.02),
+   dark:1-ramp(.14,2.25)+ramp(39.15,40),
+   macro:1-ramp(4.55,9.95),shadow:ramp(9.7,10.7)*(1-ramp(12,13.85)),
+   rx:.18*Math.sin(t*.63)*(1-ramp(20.3,21.98)),ry:.32*Math.sin((t-16)*.49)*(1-ramp(20.3,21.98)),
+   panX:0,panY:0,zoom:1,desk,anchor:t>=34?p:0
+ }
+}
+export function pinchPose(hand,aspect=4/3){
+ const dist=(i,j)=>Math.hypot((hand[i].x-hand[j].x)*aspect,hand[i].y-hand[j].y);
+ return {x:1-(hand[8].x+hand[4].x)*.5,y:(hand[8].y+hand[4].y)*.5,
+  size:dist(0,9),pinch:dist(4,8)/Math.max(.02,dist(5,17))}
+}

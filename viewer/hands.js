@@ -259,6 +259,7 @@
       if(model)try{model.close()}catch{}
       model=null;
       if(canvas?.getContext)canvas.getContext('2d')?.clearRect(0,0,canvas.width,canvas.height);
+      args.landmarks?.([],0,1);
       if(rec?.paused)paused(false);
       rec=null;pending=null;
       root.removeEventListener?.('pagehide',stop);
@@ -306,7 +307,9 @@
             try{
               const result=model.detectForVideo(video,t);
               const sets=result.landmarks||[];
-              rec.pushFrame(sets,t,video.videoWidth/(video.videoHeight||1));
+              const aspect=video.videoWidth/(video.videoHeight||1);
+              const handled=args.landmarks?.(sets,t,aspect);
+              rec.pushFrame(handled?[]:sets,t,aspect);
               if(current())paint(canvas,video,sets,rec.paused);
             }catch{
               if(current())error('Не удалось распознать руку. Перезапусти камеру.');

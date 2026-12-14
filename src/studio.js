@@ -3,6 +3,8 @@ import {areaShadow,leafShadow,stitchOcclusion,studioLight,tableLight,paperLight,
 import {makeBook,makeBinding} from './book.js';
 import {scatter} from './scatter.js';
 import {ease} from './performance.mjs';
+import {atmosphere,maskShader,beamShader,setShader,floorShader} from './atmosphere.js';
+export const sets=['Галерея','Бездна','Сканер','Красная комната'];
 export const looks=[
  {name:'Луч',base:0x44444a,key:0xffeed8,loc:[-3.9,1.39,3.91],power:2.12,sky:0xdbebff,fill:1.06,edge:0x8bb5ff,rim:.80,bg:0x10141d,yaw:.37,tilt:.63},
  {name:'Лён',base:0xc4ac8d,key:0xffefde,loc:[-3.4,2.13,3.1],power:1.76,sky:0xfffaff,fill:1.32,edge:0xe1ebff,rim:.84,bg:0x73614b,yaw:-.255,tilt:.757},
@@ -15,6 +17,22 @@ export function studio(el,model,invalidate=()=>{}){
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
  renderer.outputColorSpace=T.SRGBColorSpace;
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(25,1,.24,120);
+ const lightingFX=atmosphere(),air={value:new T.Vector3()};
+ const plate=new T.Mesh(new T.PlaneGeometry(460,460),new T.ShaderMaterial({
+  depthWrite:false,uniforms:{...lightingFX.uniforms,lit:{value:0},visibleGlass:{value:0}},
+  vertexShader:'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:`${maskShader}
+   uniform float lit,visibleGlass;
+   void main(){
+    vec2 p=gl_FragCoord.xy/bufferSize-.5;
+    float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))))-.5;
+    float glow=1.-.44*dot(p,p);
+    vec3 surface=mix(vec3(.006,.006,.0065),vec3(.86,.884,.896),lit);
+    gl_FragColor=vec4((surface*glow+grain*(.0012+.019*lit))*visibleGlass*handShade(-.05),1.);
+    #include <colorspace_fragment>
+   }`
+ }));
+ plate.position.z=-.42;plate.visible=false;plate.renderOrder=-2;scene.add(plate);
  const book=makeBook(model,innerWidth<700);
  scene.add(book.group);
  const hemi=new T.HemisphereLight(0xffffff,0xb0a294,1);
@@ -55,6 +73,7 @@ export function studio(el,model,invalidate=()=>{}){
  const floor=new T.Mesh(new T.PlaneGeometry(110,110),new T.MeshStandardMaterial({roughness:.92,map:grain,bumpMap:grain,bumpScale:.0035}));
  floor.position.z=-.003;floor.receiveShadow=true;scene.add(floor);
  const cut=makeBinding(model);
+ const fuzz=cut.group.getObjectByName('Волокна нити');
  cut.group.visible=false;scene.add(cut.group);
  // One pair of Cycles light maps per set, projected in scene coordinates.
  // The ground maps contain no book or shadows cast by the book.
@@ -112,12 +131,22 @@ export function studio(el,model,invalidate=()=>{}){
   mat.customProgramCacheKey=()=>target;
   if(hasBack)mat.userData.show={value:0};
   mat.onBeforeCompile=sh=>{
+   Object.assign(sh.uniforms,lightingFX.uniforms,{air,windWeight:{value:slips?obj.userData.wind:1}});
    if(ground||receiving)sh.fragmentShader=sh.fragmentShader.replace('#include <shadowmap_pars_fragment>',softShadow);
    Object.assign(sh.uniforms,{pileHeight,stitchMap,paperTrace:trace,opacityPaper:paperThickness,turnPhase,floorTex:surf,lightTex:flux,surfaceTex:{value:(ground||cloth)?fibre.linen:fibre.pulp}, flax:flaxAmount,flatRef:ref,layerRise:lift,caseMode:binding,raySlope:sun,brightness:gain,outerColor:backdrop,turnLight:travel});
    if(hasBack){sh.uniforms.reversePrint=mat.userData.back;sh.uniforms.reverseAmount=mat.userData.show}
    sh.vertexShader='varying vec3 worldSheet;\n'+sh.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nworldSheet=(modelMatrix*vec4(transformed,1.)).xyz;');
+   if((paper&&!moving)||slips||obj.name==='Торец страницы'){
+    sh.vertexShader='uniform vec3 air;uniform float windWeight;\n'+sh.vertexShader.replace('#include <begin_vertex>',`
+     #include <begin_vertex>
+     float freeTip=smoothstep(.22,1.97,abs(position.x));
+     float push=position.x<0.?air.x:air.y;
+     float flutter=.66+.34*sin(air.z+position.y*3.+windWeight*2.7);
+     transformed.z+=push*freeTip*freeTip*windWeight*flutter;
+    `)
+   }
    sh.fragmentShader=[
-    studioLight,
+    studioLight,maskShader,
     receiving?leafShadow:'',
     hasBack?'uniform sampler2D reversePrint; uniform float reverseAmount;':''
    ].join('\n')+'\n'+sh.fragmentShader;
@@ -127,7 +156,8 @@ export function studio(el,model,invalidate=()=>{}){
      '#ifdef USE_MAP',
      'vec3 verso=texture2D(reversePrint,vec2(1.-vMapUv.x,vMapUv.y),1.65).rgb;',
      'float versoDensity=1.-dot(verso,vec3(.2126,.7152,.0722));',
-     'diffuseColor.rgb*=mix(vec3(1.),vec3(.08)+.92*verso,reverseAmount*(.76+.24*versoDensity));',
+     'float formation=texture2D(surfaceTex,vMapUv*vec2(2.4,3.35)).r-.5;',
+     'diffuseColor.rgb*=mix(vec3(1.),vec3(.08)+.92*verso,reverseAmount*(.76+.24*versoDensity)*(1.-formation*.64));',
      '#endif'
     ].join('\n'));
    sh.fragmentShader=sh.fragmentShader.replace('#include <opaque_fragment>',[
@@ -174,7 +204,9 @@ export function studio(el,model,invalidate=()=>{}){
        float depth=caseMode*(1.-smoothstep(-.997,-.966,worldSheet.x));
        float fold=(worldSheet.z-.031)/.01435;
        float groove=pow(.5+.5*cos(fold*6.283185),4.)*(1.-smoothstep(.3,.95,fwidth(fold)));
-       outgoingLight*=mix(vec3(1.),stitchAO*(vec3(1.)-vec3(.22,.26,.29)*groove),depth);
+       float fibreInk=texture2D(surfaceTex,worldSheet.yz*vec2(4.4,11.9)).r-.51;
+       outgoingLight*=mix(vec3(1.),pow(stitchAO,1.58)*(vec3(1.)-vec3(.28,.31,.34)*groove),depth);
+       outgoingLight*=1.+.45*fibreInk+.047*tooth;
      `]:[]),
      ...(yarn?[`
        float pile=pow(1.-abs(dot(normal,normalize(vViewPosition))),2.);
@@ -189,7 +221,13 @@ export function studio(el,model,invalidate=()=>{}){
        outgoingLight+=vec3(.032,.043,.062)*nap*(.8+weave)*brightness;
      `]:[])
     ]),
-    'outgoingLight=shoulder(outgoingLight);',
+    beamShader,ground?floorShader:setShader,
+    ...(paper||cap?[`
+      float film=pow(max(0.,dot(reflected,normalize(vec3(beam*.34,.26,.92)))),22.);
+      outgoingLight+=rig.z*slit*film*vec3(.28,.29,.34)*(.16+.84*inkDepth);
+      outgoingLight+=inkDepth*.024*windowLight*brightness*max(0.,1.-rig.z);
+    `]:[]),
+    'outgoingLight=shoulder(outgoingLight)*handShade(worldSheet.z);',
     '#include <opaque_fragment>'
    ].join('\n'))
   }
@@ -202,15 +240,21 @@ export function studio(el,model,invalidate=()=>{}){
  el.appendChild(renderer.domElement);
  const api={
   ready:i=>Promise.all([...materials,...(lighting[i]||lighting[1])]),
-  mount(rows,images){
+  mount(rows,images,reverse){
    field?.dispose();
-   field=scatter(rows,images);field.group.visible=false;scene.add(field.group)
+   field=scatter(rows,images,{reverse,uniforms:lightingFX.uniforms,fibres:fibre.pulp});field.group.visible=false;scene.add(field.group)
+  },
+  hands:lightingFX.hands,step:lightingFX.step,
+  leafAt(x,y){
+   ray.setFromCamera(new T.Vector2(2*x/innerWidth-1,1-2*y/innerHeight),camera);
+   return field?.pick(ray)
   },
   unmount(){field?.dispose();field=null},
   maxAnisotropy:renderer.capabilities.getMaxAnisotropy(),
   resize(){
    renderer.setPixelRatio(Math.min(devicePixelRatio||1,2,Math.sqrt(5200000/innerWidth/innerHeight)));
    renderer.setSize(innerWidth,innerHeight,false);
+   lightingFX.resize(renderer);
    camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
   },
   update(o){
@@ -226,6 +270,8 @@ export function studio(el,model,invalidate=()=>{}){
    }
   },
   light(i,exposure){
+   lightingFX.light(i);
+   if(i>=4)i=1;
    const s=looks[i];currentLight=s;
    gain.value=exposure;flaxAmount.value=i===1?1:0;
    const mat=floor.material;
@@ -267,20 +313,28 @@ export function studio(el,model,invalidate=()=>{}){
   },
   render(o){
    const {orbit,open,view,show}=o;
+   lightingFX.demo(show);
+   air.value.set(...(o.wind||[0,0,0]));
+   const macro=show?.macro||0;
    let {yaw,tilt,zoom,panX,panY}=o;
    const progress=show?.expanded||0,pull=ease(progress),shut=show?.shut||0;
    const spine=o.spine||shut>=.995;
+   const compression=1-.047*ease((shut-.82)/.18);
    const bodyScale=1-ease((progress-.115)/.45);
    if(book.group.visible!==(!spine&&bodyScale>0)||lastShut!==shut||bodyScale!==book.group.scale.x)renderer.shadowMap.needsUpdate=true;
    book.shut(shut);lastShut=shut;
-   book.group.scale.setScalar(bodyScale);
+   book.group.scale.set(bodyScale,bodyScale,bodyScale*compression);
    book.group.position.z=-5*(1-bodyScale);
    bounce.intensity=orbit?2.38:0;
    scene.background.set(orbit?0x000000:backdrop.value);
    book.group.visible=!spine&&bodyScale>0;cut.group.visible=!!spine;binding.value=spine?1:0;
    const narrow=innerWidth<=860&&innerHeight>590;
-   const clean=document.body.classList.contains('clean');
+   const clean=document.body.classList.contains('clean')||show?.t!=null;
    const fill=clean?.93:Math.max(.4,Math.min(.82,1-((narrow?251:156)+(orbit?52:0))/innerHeight));
+   const deskLevel=(show?.desk?.level||0)*ease(progress)*show?.weights[0]||0;
+   plate.visible=deskLevel>.005;
+   plate.material.uniforms.lit.value=show?.desk?.glass||0;
+   plate.material.uniforms.visibleGlass.value=deskLevel;
    if(field){
     field.group.visible=progress>0;
     if(progress)field.update(show,camera.aspect,clean?.96:fill,currentLight,gain.value)
@@ -288,7 +342,7 @@ export function studio(el,model,invalidate=()=>{}){
    const focus=o.spine?view.seam:0,top=o.spine?view.top:0;
    const baseHeight=Math.max((2.29+.76*top)/fill,(3.98-1.62*top)/camera.aspect);
    const size=o.spine?T.MathUtils.lerp(orbit?Math.max(3.52/fill,3.84/camera.aspect):baseHeight,Math.max(.76/fill,1.34/camera.aspect),focus):
-    Math.max((orbit?3.99:3.71)/fill,(orbit?(camera.aspect<1?5.61:5.06):4.69)/camera.aspect);
+    Math.max((orbit?3.99:3.71)/fill,(orbit?(camera.aspect<1?5.61:5.06):camera.aspect<1?5.22:4.69)/camera.aspect);
    const blend=T.MathUtils.lerp;
    const d=blend(size,Math.max(3.56/fill,3.8/camera.aspect),shut)/(2*Math.tan(camera.fov*Math.PI/360));
    if(pull||shut){
@@ -297,11 +351,27 @@ export function studio(el,model,invalidate=()=>{}){
     zoom=blend(zoom,shut?1.05:show.zoom,pull||shut);
     panX=blend(panX,shut?0:show.panX,pull||shut);panY=blend(panY,shut?0:show.panY,pull||shut)
    }
+   if(macro>0){
+    yaw=blend(yaw,-1.09+.025*Math.sin(show.t*.61),macro);
+    tilt=blend(tilt,1.27,macro)
+   }
+   if(shut>0){
+    const height=Math.sin(Math.PI*shut);
+    zoom*=1-.23*height;
+    panY+=innerHeight*.085*height*Math.min(1,camera.aspect)
+   }
+   if(show?.anchor){
+    // Keep the focus print centred until it is clear of the camera.
+    tilt*=1-ease((progress-.065)/.31);
+    yaw*=1-ease((progress-.08)/.41)
+   }
    const a=Math.sin(yaw),b=Math.cos(yaw),c=Math.cos(tilt),s=Math.sin(tilt);
    const target=o.spine?new T.Vector3(-.061-.931*focus,-.048-.487*focus,.087):new T.Vector3(0,-.061,.12+.47*open);
    target.lerp(new T.Vector3(-.061,-.048,.087),shut).multiplyScalar(1-pull);
+   if(macro>0)target.lerp(new T.Vector3(-.992,-.62+.043*show.t,.087),macro);
    // A turn moves the sheet, never the camera in the studio.
-   const dist=blend(d,36,pull);
+   const dist=blend(blend(d,36,pull),Math.max(.92,.51/camera.aspect),macro);
+   if(fuzz)fuzz.visible=dist/zoom<2.8;
    camera.up.set(-a*c,b*c,s);
    camera.position.set(a*s*dist,-b*s*dist,c*dist).add(target);
    camera.lookAt(target);

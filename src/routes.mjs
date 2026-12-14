@@ -1,5 +1,5 @@
 import {formations} from './performance.mjs';
-const flightViews=['case','seam','reverse',...formations];
+const flightViews=['case','seam','reverse','table','glass','show',...formations];
 // Public URLs are relative to the document, including under a Pages project path.
 export const slug = {read:'reading',studio:'studio',spine:'binding',orbit:'flight',shot:'frames',plan:'flatplan'};
 export const names = {read:'Чтение',studio:'Студия',spine:'Переплёт',orbit:'Полёт',shot:'Кадры',plan:'Флэтплан'};
@@ -29,7 +29,7 @@ export function hashFor({mode,page=1,one=false,look=1,focus='case',individual=fa
  const root='#'+slug[mode];
  if(mode==='plan')return root+(page>1?'/'+page:'')+(individual?'?view=pages':'');
  if(mode==='shot')return root+'/'+(look+1);
- const light=look>=0&&look<4&&look!==1?'?light='+(look+1):'';
+ const light=look>=0&&look<8&&look!==1?'?light='+(look+1):'';
  if(mode==='spine')return root+'/'+focus+light+(page===114?'':(light?'&':'?')+'page='+page);
  if(mode==='orbit'&&flightViews.includes(angle))return root+'/'+page+light+(light?'&':'?')+'view='+angle;
  if(mode==='read'){
@@ -50,7 +50,7 @@ export function parseHash(hash,count=125,narrow=false){
  const page=name==='contents'||name==='toc'?Math.min(count,2):bounded(value.split(/[-–]/)[0],count,['plan','read'].includes(mode)?1:114);
  const pair=name==='spread'||segment==='spread'||/^[0-9]+[-–][0-9]+$/.test(value)||opts.get('view')==='spread';
  const one=mode==='read'?!pair&&(!!value||name==='page'||name==='toc'||name==='contents'||narrow):narrow;
- const look=mode==='shot'?bounded(segment,7,2)-1:bounded(opts.get('light'),4,2)-1;
+ const look=mode==='shot'?bounded(segment,7,2)-1:bounded(opts.get('light'),8,2)-1;
  const focus=['case','seam','macro','top'].includes(segment)?segment:'case';
  const angle=mode==='orbit'&&flightViews.includes(opts.get('view'))?opts.get('view'):'spread';
  return {mode,angle,top:mode==='studio'&&opts.get('view')==='top',page:mode==='spine'?bounded(opts.get('page')||'',count,114):mode==='shot'?Math.min(count,114):page,one,look,focus,individual:opts.get('view')==='pages'};

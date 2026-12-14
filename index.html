@@ -172,7 +172,7 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 @media(max-width:860px){#snap{bottom:115px}#snap h2,#snap p{display:none}}
 @media(max-height:560px){#snap{left:12px;bottom:54px}#snap h2,#snap p{display:none}#startMovie{margin:0;font-size:13px}}
 </style>
-<link rel="stylesheet" href="viewer/navigation.css?v=7.0">
+<link rel="stylesheet" href="viewer/navigation.css?v=8.0">
 </head>
 <body data-mode="studio">
 <div id="scene">
@@ -200,11 +200,13 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <button data-flight="spread" class="on">Разворот</button><button data-flight="case">Обложка</button><button data-flight="seam">Шов</button><button data-flight="reverse">Оборот</button>
 <div class="sep"></div><button id="circle" data-i="orbit" title="Включить или остановить облёт" aria-pressed="false">Облёт</button>
 <button id="scatter" data-i="scatter" title="Разлететься по листам · X">Разлёт</button>
+<button id="play40" data-i="play" title="Автоматический показ · 40 секунд">Показ 40 с</button>
 </div>
 <div class="pill" id="formations" role="group" aria-label="Разлёт страниц" hidden>
 <button data-form="archive" data-i="archive">Архив</button>
 <button data-form="tunnel" data-i="tunnel">Тоннель</button>
 <button data-form="wave" data-i="wave">Волна</button>
+<button data-form="table" data-i="grid" title="Объёмный флэтплан">3D-стол</button>
 <div class="sep"></div><button id="gather" data-i="read" title="Вернуть открытый разворот · X">Собрать</button>
 </div>
 <div id="caption"></div>
@@ -219,6 +221,15 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <button data-light="1" title="Лён"><i style="background:linear-gradient(125deg,#f2e4cd,#a48a6a)"></i></button>
 <button data-light="2" title="Кобальт"><i style="background:linear-gradient(125deg,#476ffa,#07154d)"></i></button>
 <button data-light="3" title="Киноварь"><i style="background:linear-gradient(125deg,#ff4d25,#930e0a)"></i></button>
+<button id="rigs" data-i="sun" title="Сценический свет" aria-expanded="false"></button>
+<button class="sound" title="Включить звук бумаги" aria-pressed="false"></button>
+<div id="lightMenu" class="glass" hidden>
+<button data-set="4"><i></i>Галерея</button>
+<button data-set="5"><i></i>Бездна</button>
+<button data-set="6"><i></i>Сканер</button>
+<button data-set="7"><i></i>Красная комната</button>
+</div>
+<button id="lightBox" data-i="sun" title="Подсветка снизу" aria-pressed="false">На просвет</button>
 </div>
 <div class="pill" id="inspect">
 <button data-closeup="case" class="on">Обложка</button><button data-closeup="seam">Шов</button><button data-closeup="macro" title="Рассмотреть нить и сгибы">Макро</button><button data-closeup="top">Сверху</button>
@@ -229,6 +240,15 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <button id="motion" title="Движение · Пробел"></button>
 <button id="nextForm" class="ico" data-i="right" title="Следующая форма · →"></button>
 <div class="sep"></div><button id="curtain" title="Собрать, закрыть книгу и погасить свет · C">Финал</button>
+</div>
+<div class="pill" id="deskbar" hidden>
+<button id="leafPrev" class="ico" data-i="left" title="Предыдущий лист"></button>
+<button id="examine" title="Приблизить выбранный лист"></button>
+<button id="leafNext" class="ico" data-i="right" title="Следующий лист"></button>
+<div class="sep"></div>
+<button id="turnLeaf" data-i="flip" title="Перевернуть лист · F">Оборот</button>
+<button id="toSpread" data-i="read">В книгу</button>
+<button id="tidy" class="ico" data-i="grid" title="Вернуть все листы на места"></button>
 </div>
 <div id="progress"><input id="scrub" aria-label="Выбрать страницу" type="range" min="1" max="125" value="114">
 <div id="nav" class="pill"><button id="gallerybtn" class="ico" data-i="grid" title="Флэтплан · G"></button><div class="sep"></div><button id="prev" class="ico" data-i="left" title="Назад"></button><button id="number" title="Перейти к странице">114 – 115</button><button id="next" class="ico" data-i="right" title="Дальше"></button><div class="sep"></div><button id="play" class="ico" title="Автопоказ" data-i="play"></button></div>
@@ -266,8 +286,10 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <dt>Два пальца</dt><dd>Масштаб</dd>
 <dt>Ладонь на ½ с</dt><dd>Пауза и продолжение</dd>
 <dt>Кулак на ½ с</dt><dd>Закрыть и погасить свет</dd>
+<dt>Щипок на 3D-столе</dt><dd>Взять лист</dd>
 </dl>
 <p>Начни с двух раскрытых ладоней рядом. Для зума разведи большой и указательный пальцы, остальные согни. После финала взмахни рукой, чтобы открыть книгу.</p>
+<p>На столе сведи большой и указательный пальцы над листом. Перемести его или поднеси руку ближе к камере для просмотра.</p>
 <button class="solid" id="rehearse">Полёт без меню · H</button>
 <button class="solid white" id="startcam">Включить камеру</button>
 </section>
@@ -275,6 +297,8 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <div class="row"><h2>Как смотреть</h2><button class="ico close" data-i="x" title="Закрыть"></button></div>
 <dl><dt>Листать</dt><dd>Свайп по листу или ← →</dd><dt>Повернуть</dt><dd>Тяни за фон или зажми Alt</dd><dt>Загнуть угол</dt><dd>Потяни по диагонали</dd><dt>Сверху</dt><dd>T в студии</dd><dt>Приблизить</dt><dd>Колесо или двойной клик</dd><dt>Сдвинуть</dt><dd>Shift и перетаскивание</dd><dt>Сбросить вид</dt><dd>0</dd><dt>Флэтплан</dt><dd>G</dd><dt>Сменить свет</dt><dd>1 — 4</dd><dt>Автопоказ</dt><dd>Пробел</dd><dt>Скрыть меню</dt><dd>H</dd><dt>Разлёт / сборка</dt><dd>X</dd><dt>Сменить форму</dt><dd>← →</dd><dt>Пауза в разлёте</dt><dd>Пробел</dd><dt>Финал / открыть</dt><dd>C</dd></dl>
 <p>Во флэтплане нажми на миниатюру, чтобы читать разворот, или на номер под ней, чтобы открыть одну страницу. Кнопка с цепочкой копирует ссылку на текущий вид.</p><p>«Полёт» плавно обходит книгу по кругу. В «Кадрах» собраны оба разворота, момент перелистывания, обложка и шов. Стрелки переключают кадры. В «Переплёте» выбери «Шов» для крупного плана.</p>
+<p>Быстро проведи вверх или вниз по внешнему обрезу, чтобы пролистать несколько разворотов. На 3D-столе тяни за лист, чтобы переместить его. Клик приближает, F переворачивает. Включи «На просвет» и наложи два листа друг на друга.</p>
+<p>«Показ 40 с» в «Полёте» запускается без камеры. Пробел ставит показ на паузу, стрелки переключают сцены, Esc возвращает книгу. Звук включается отдельно.</p>
 <button class="solid white" id="sourcebtn">Выбрать PDF</button>
 </section>
 <section id="import" class="panel glass" hidden>
@@ -289,7 +313,7 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <section id="thumbs" aria-labelledby="overview" hidden>
 <div id="fpHead">
 <div id="fpTitle"><h2 id="overview">Флэтплан</h2><span id="fpCount"></span></div>
-<div class="pill" id="fpType"><button id="fpPairs" data-i="read">Развороты</button><button id="fpPages" data-i="page">Страницы</button></div>
+<div class="pill" id="fpType"><button id="fpPairs" data-i="read">Развороты</button><button id="fpPages" data-i="page">Страницы</button><button id="fpTable" data-i="box">3D-стол</button></div>
 <div id="fpEnd"><button id="fpShare" class="ico share" title="Скопировать ссылку на флэтплан" data-i="link"></button><button class="ico white" data-i="x" id="closethumbs" title="Вернуться к книге"></button></div>
 <div id="fpNav">
 <select id="chapter" aria-label="Раздел книги"></select>
@@ -301,6 +325,15 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 </section>
 <dialog id="linkSheet" class="glass"><div class="row"><h3>Ссылка на книгу</h3><button id="closeLink" class="ico" data-i="x" title="Закрыть"></button></div><input readonly id="address" aria-label="Ссылка"></dialog>
 <button id="restore" class="pill ico" data-i="eye" title="Показать меню"></button>
+<div id="direct" class="pill" hidden role="group" aria-label="Управление показом">
+<button id="prevCue" data-i="left" class="ico" title="Предыдущая сцена"></button>
+<button id="pause40" class="ico" title="Пауза"></button>
+<button id="nextCue" data-i="right" class="ico" title="Следующая сцена"></button>
+<input type="range" id="clock40" min="0" max="40" step=".05" value="0" aria-label="Время показа">
+<span id="time40">00 / 40</span>
+<button class="sound ico" title="Включить звук бумаги" aria-pressed="false"></button>
+<button id="exit40" data-i="x" class="ico" title="Выйти из показа · Esc"></button>
+</div>
 <button class="pill" id="stopmini">Выключить камеру</button><button id="freeze" class="white" hidden>Продолжить</button>
 <div id="notice" role="status" hidden></div>
 <dialog id="movie" aria-label="Сдвиг в движении"><video controls playsinline id="clip" preload="none" poster="art/opening.webp?v=d99af5a00d10" src="art/sdvig.mp4?v=d99af5a00d10" aria-label="Перелистывание с разворота 114–115 на 116–117"></video><button type="button" id="endMovie" aria-label="Закрыть видео">×</button></dialog>
@@ -309,7 +342,7 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <script id="prints" type="application/json">["pages/001.webp?v=d99af5a00d10", "pages/002.webp?v=d99af5a00d10", "pages/003.webp?v=d99af5a00d10", "pages/004.webp?v=d99af5a00d10", "pages/005.webp?v=d99af5a00d10", "pages/006.webp?v=d99af5a00d10", "pages/007.webp?v=d99af5a00d10", "pages/008.webp?v=d99af5a00d10", "pages/009.webp?v=d99af5a00d10", "pages/010.webp?v=d99af5a00d10", "pages/011.webp?v=d99af5a00d10", "pages/012.webp?v=d99af5a00d10", "pages/013.webp?v=d99af5a00d10", "pages/014.webp?v=d99af5a00d10", "pages/015.webp?v=d99af5a00d10", "pages/016.webp?v=d99af5a00d10", "pages/017.webp?v=d99af5a00d10", "pages/018.webp?v=d99af5a00d10", "pages/019.webp?v=d99af5a00d10", "pages/020.webp?v=d99af5a00d10", "pages/021.webp?v=d99af5a00d10", "pages/022.webp?v=d99af5a00d10", "pages/023.webp?v=d99af5a00d10", "pages/024.webp?v=d99af5a00d10", "pages/025.webp?v=d99af5a00d10", "pages/026.webp?v=d99af5a00d10", "pages/027.webp?v=d99af5a00d10", "pages/028.webp?v=d99af5a00d10", "pages/029.webp?v=d99af5a00d10", "pages/030.webp?v=d99af5a00d10", "pages/031.webp?v=d99af5a00d10", "pages/032.webp?v=d99af5a00d10", "pages/033.webp?v=d99af5a00d10", "pages/034.webp?v=d99af5a00d10", "pages/035.webp?v=d99af5a00d10", "pages/036.webp?v=d99af5a00d10", "pages/037.webp?v=d99af5a00d10", "pages/038.webp?v=d99af5a00d10", "pages/039.webp?v=d99af5a00d10", "pages/040.webp?v=d99af5a00d10", "pages/041.webp?v=d99af5a00d10", "pages/042.webp?v=d99af5a00d10", "pages/043.webp?v=d99af5a00d10", "pages/044.webp?v=d99af5a00d10", "pages/045.webp?v=d99af5a00d10", "pages/046.webp?v=d99af5a00d10", "pages/047.webp?v=d99af5a00d10", "pages/048.webp?v=d99af5a00d10", "pages/049.webp?v=d99af5a00d10", "pages/050.webp?v=d99af5a00d10", "pages/051.webp?v=d99af5a00d10", "pages/052.webp?v=d99af5a00d10", "pages/053.webp?v=d99af5a00d10", "pages/054.webp?v=d99af5a00d10", "pages/055.webp?v=d99af5a00d10", "pages/056.webp?v=d99af5a00d10", "pages/057.webp?v=d99af5a00d10", "pages/058.webp?v=d99af5a00d10", "pages/059.webp?v=d99af5a00d10", "pages/060.webp?v=d99af5a00d10", "pages/061.webp?v=d99af5a00d10", "pages/062.webp?v=d99af5a00d10", "pages/063.webp?v=d99af5a00d10", "pages/064.webp?v=d99af5a00d10", "pages/065.webp?v=d99af5a00d10", "pages/066.webp?v=d99af5a00d10", "pages/067.webp?v=d99af5a00d10", "pages/068.webp?v=d99af5a00d10", "pages/069.webp?v=d99af5a00d10", "pages/070.webp?v=d99af5a00d10", "pages/071.webp?v=d99af5a00d10", "pages/072.webp?v=d99af5a00d10", "pages/073.webp?v=d99af5a00d10", "pages/074.webp?v=d99af5a00d10", "pages/075.webp?v=d99af5a00d10", "pages/076.webp?v=d99af5a00d10", "pages/077.webp?v=d99af5a00d10", "pages/078.webp?v=d99af5a00d10", "pages/079.webp?v=d99af5a00d10", "pages/080.webp?v=d99af5a00d10", "pages/081.webp?v=d99af5a00d10", "pages/082.webp?v=d99af5a00d10", "pages/083.webp?v=d99af5a00d10", "pages/084.webp?v=d99af5a00d10", "pages/085.webp?v=d99af5a00d10", "pages/086.webp?v=d99af5a00d10", "pages/087.webp?v=d99af5a00d10", "pages/088.webp?v=d99af5a00d10", "pages/089.webp?v=d99af5a00d10", "pages/090.webp?v=d99af5a00d10", "pages/091.webp?v=d99af5a00d10", "pages/092.webp?v=d99af5a00d10", "pages/093.webp?v=d99af5a00d10", "pages/094.webp?v=d99af5a00d10", "pages/095.webp?v=d99af5a00d10", "pages/096.webp?v=d99af5a00d10", "pages/097.webp?v=d99af5a00d10", "pages/098.webp?v=d99af5a00d10", "pages/099.webp?v=d99af5a00d10", "pages/100.webp?v=d99af5a00d10", "pages/101.webp?v=d99af5a00d10", "pages/102.webp?v=d99af5a00d10", "pages/103.webp?v=d99af5a00d10", "pages/104.webp?v=d99af5a00d10", "pages/105.webp?v=d99af5a00d10", "pages/106.webp?v=d99af5a00d10", "pages/107.webp?v=d99af5a00d10", "pages/108.webp?v=d99af5a00d10", "pages/109.webp?v=d99af5a00d10", "pages/110.webp?v=d99af5a00d10", "pages/111.webp?v=d99af5a00d10", "pages/112.webp?v=d99af5a00d10", "pages/113.webp?v=d99af5a00d10", "pages/114.webp?v=d99af5a00d10", "pages/115.webp?v=d99af5a00d10", "pages/116.webp?v=d99af5a00d10", "pages/117.webp?v=d99af5a00d10", "pages/118.webp?v=d99af5a00d10", "pages/119.webp?v=d99af5a00d10", "pages/120.webp?v=d99af5a00d10", "pages/121.webp?v=d99af5a00d10", "pages/122.webp?v=d99af5a00d10", "pages/123.webp?v=d99af5a00d10", "pages/124.webp?v=d99af5a00d10", "pages/125.webp?v=d99af5a00d10"]</script>
 <script id="photos" type="application/json">["art/still-0.jpg?v=d99af5a00d10", "art/still-1.jpg?v=d99af5a00d10", "art/still-2.jpg?v=d99af5a00d10", "art/still-3.jpg?v=d99af5a00d10", "art/still-4.jpg?v=d99af5a00d10", "art/still-5.jpg?v=d99af5a00d10", "art/still-6.jpg?v=d99af5a00d10"]</script>
 
-<script defer src="viewer/hands.js?v=7.0"></script>
-<script defer src="viewer/space.js?v=7.1"></script>
+<script defer src="viewer/hands.js?v=8.0"></script>
+<script defer src="viewer/space.js?v=8.0"></script>
 
 </body></html>

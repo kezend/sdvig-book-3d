@@ -74,7 +74,7 @@ function assemble(model,id,parent){
   }
   // Thread paths are shared with Blender but swept again in the browser, at a
   // smaller tessellation. Loop crossovers have real thickness and occlusion.
-  const set=material('Нить',0);
+  const set=material('Нить',0),fuzz=[],pinches=[];
   set.shading=[];
   for(const yarn of model.threadpaths[id]){
     const path=new T.CatmullRomCurve3(yarn.pts.map(q=>new T.Vector3(...q)),false,'catmullrom',.5);
@@ -83,7 +83,22 @@ function assemble(model,id,parent){
     const length=path.getLength(), strands=3;
     const steps=Math.max(10,Math.ceil(length/(id==='closed'?.00182:.00245)));
     const frames=path.computeFrenetFrames(steps,false),pts=path.getSpacedPoints(steps);
-    const seg=9;
+    const seg=id==='closed'?12:9;
+    if(id==='closed'){
+      // Short loops join the signatures. Compress the paper at those sewing
+      // stations, keeping the path, pitch and coloured yarn exactly in place.
+      if(length<.1)pinches.push(pts[0],pts[steps]);
+      for(let j=2;j<steps-1;j+=5){
+        const x=pts[j],phase=sin(x.y*1317+x.z*728)*PI;
+        const a=frames.normals[j],b=frames.binormals[j],t=frames.tangents[j];
+        const out=a.clone().multiplyScalar(cos(phase)).addScaledVector(b,sin(phase));
+        const root=x.clone().addScaledVector(out,yarn.r*.88);
+        const tip=root.clone().addScaledVector(out,yarn.r*(.64+.31*sin(x.y*2574)));
+        const middle=tip.clone().lerp(root,.34).addScaledVector(t,.0013);
+        tip.addScaledVector(t,.0031+.0017*cos(phase));
+        fuzz.push(...root.toArray(),...middle.toArray(),...middle.toArray(),...tip.toArray())
+      }
+    }
     for(let strand=0;strand<strands;strand++) {
       const base=set.p.length/3;
       for(let j=0;j<=steps;j++){
@@ -111,9 +126,26 @@ function assemble(model,id,parent){
     }
 
   }
+  if(fuzz.length){
+    const strands=new T.BufferGeometry();
+    strands.setAttribute('position',new T.Float32BufferAttribute(fuzz,3));
+    const loose=new T.LineSegments(strands,new T.LineBasicMaterial({color:0xbf331b,transparent:true,opacity:.27,depthWrite:false}));
+    loose.name='Волокна нити';parent.add(loose)
+  }
   let title;
   for(const {side,key,p,i,shading,print} of sets.values()) {
     const m=new T.MeshStandardMaterial({color:tones[key]||white,roughness:key==='Нить'?.73:.87,side:T.DoubleSide});
+    if(key==='Сгибы'&&pinches.length){
+      for(let j=0;j<p.length;j+=3){
+        if(p[j]>-.99)continue;
+        let closest=16;
+        for(const v of pinches){
+          const dy=(p[j+1]-v.y)*102,dz=(p[j+2]-v.z)*131;
+          closest=min(closest,dy*dy+dz*dz)
+        }
+        p[j]+=.00106*exp(-closest)*min(1,(-.99-p[j])*170)
+      }
+    }
     const geo=geometry(p,i);
     if(shading){
       geo.setAttribute('color',new T.Float32BufferAttribute(shading,3));m.vertexColors=true
@@ -275,7 +307,7 @@ export function makeBook(model,compact=false) {
     const src=s<0?L:R,g=geometry(src.p,src.i);
     const mat=new T.MeshStandardMaterial({color:lift?0xfff9ec:0xf5efdf,roughness:.87,side:T.DoubleSide});
     const slip=mesh(group,'Свободный край',g,mat);
-    slip.userData.board=s;
+    slip.userData.board=s;slip.userData.wind=lift?.69:.36;
     return {g,s,lift,slip}
   }));
   function floatSheet({g,s,lift,slip}){
@@ -325,9 +357,10 @@ export function makeBook(model,compact=false) {
     g.setDrawRange(0,6*(blockRow-1)*count);
     for(let j=0;j<=count;j++){
       const leaf=Math.floor(j/3),step=j%3;
-      const t=(leaf+[0,.19,.82][step])/(count/3);
+      const linear=(leaf+[0,.19,.82][step])/(count/3);
+      const t=linear+.0017*sin(leaf*.785398)*sin(linear*PI);
       const loosen=(1-t)*(.008+.014*stack);
-      const section=.0032*sin(leaf*.77)+.0018*cos(leaf*2.71)+.0023*sin(t*11)+.00068*(leaf%8-3.5);
+      const section=.0041*sin(leaf*.77)+.0022*cos(leaf*2.71)+.0031*sin(t*11)+.00083*(leaf%8-3.5);
       const bevel=j===count?0:(step===0?-.00087:.00042);
       const ox=.116*(1-t),grain=section*(1-t*t*t*t);
       for(let i=0;i<blockRow;i++){
