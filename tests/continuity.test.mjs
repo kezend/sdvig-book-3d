@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import * as T from 'three';
-import {timeline,ease} from '../src/performance.mjs';
+import {timeline,ease,releaseLens,shortArc,spreadFrame} from '../src/performance.mjs';
 import {score,backOf,lightTable,bindingCamera} from '../src/direction.mjs';
 import {makeBook,makeBinding} from '../src/book.js';
 import {planRows} from '../src/routes.mjs';
@@ -224,5 +224,60 @@ test('the manual seam shot clears the cover in either direction without jumping 
    prev=x
   }
   assert.deepEqual(prev,b)
+ }
+});
+
+test('a zoomed and panned reader frames the release before the ribbon fans out',()=>{
+ for(const zoom of [.55,1,1.08,2,6,12]){
+  let prev=releaseLens(zoom,0);
+  assert.ok(Math.abs(prev.zoom-zoom)<1e-8);
+  assert.equal(prev.pan,1);
+  for(let i=1;i<=100;i++){
+   const pos=releaseLens(zoom,i/100);
+   assert.ok(pos.zoom<=prev.zoom&&pos.zoom>=.55);
+   assert.ok(pos.pan<=prev.pan&&pos.pan>=0);
+   if(i>=26){assert.ok(pos.zoom<=1.08);assert.equal(pos.pan,0)}
+   prev=pos
+  }
+ }
+});
+
+test('a seam close-up after a long free orbit never rewinds the completed rotations',()=>{
+ const spread={shut:0,seam:0,yaw:-.32,tilt:.62,zoom:1.08,panX:0,panY:0};
+ const seam={shut:1,seam:1,yaw:-1.016,tilt:1.286,zoom:1.76,panX:0,panY:0};
+ for(const turns of [-12,-2,2,8,17]){
+  let prev={...seam,yaw:seam.yaw+Math.PI*2*turns,tilt:seam.tilt-Math.PI*4*turns};
+  const start=prev;
+  for(let i=1;i<=120;i++){
+   const next=bindingCamera(start,spread,i/120);
+   for(const axis of ['yaw','tilt'])assert.ok(Math.abs(shortArc(next[axis]-prev[axis]))<.04);
+   prev=next
+  }
+ }
+});
+
+test('linen corners stay in the shot across square-window resizing',()=>{
+ const b=makeBook(model,true),v=new T.Vector3(),target=new T.Vector3();
+ const yaw=-.32,tilt=.62;
+ const cam=new T.PerspectiveCamera(25,1,.24,120);
+ cam.zoom=1.08;cam.up.set(-Math.sin(yaw)*Math.cos(tilt),Math.cos(yaw)*Math.cos(tilt),Math.sin(tilt));
+ const corners=b.group.children.filter(o=>['Полотно','Форзац','Картон','Печать'].includes(o.name));
+ for(const side of [-1,1])assert.ok(corners.some(o=>o.userData.board===side));
+ for(const open of [0,.5,1]){
+  b.update({open,fraction:.9,curve:.95});b.group.updateMatrixWorld(true);
+  for(const ratio of [.46,.99,1,1.01,1.17,1.25,1.31,1.4,1.78,2.4]){
+   cam.aspect=ratio;
+   const distance=spreadFrame(ratio,.93)/(2*Math.tan(25*Math.PI/360));
+   target.set(0,-.061,.12+.47*open);
+   cam.position.set(Math.sin(yaw)*Math.sin(tilt),-Math.cos(yaw)*Math.sin(tilt),Math.cos(tilt)).multiplyScalar(distance).add(target);
+   cam.lookAt(target);cam.updateMatrixWorld();cam.updateProjectionMatrix();
+   for(const cover of corners){
+    const p=cover.geometry.attributes.position;
+    for(let i=0;i<p.count;i++){
+     v.fromBufferAttribute(p,i).applyMatrix4(cover.matrixWorld).project(cam);
+     assert.ok(Math.max(Math.abs(v.x),Math.abs(v.y))<.96,'corner at aspect '+ratio+' opening '+open)
+    }
+   }
+  }
  }
 });

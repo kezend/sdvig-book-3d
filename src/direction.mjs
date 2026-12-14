@@ -1,4 +1,4 @@
-import {ease,clamp01} from './performance.mjs';
+import {ease,clamp01,shortArc} from './performance.mjs';
 import {leftSlot,folioAt} from './pdf-layout.mjs';
 
 export const deskViews=['table','glass'];
@@ -15,10 +15,10 @@ export function bindingCamera(from,to,time){
  const frame={shut:from.shut+(to.shut-from.shut)*q,seam};
  for(const name in middle){
   const start=from.seam?middle[name]:from[name],end=to.seam?middle[name]:to[name];
-  const rawDelta=end-start;
-  const delta=name==='yaw'||name==='tilt'?Math.atan2(Math.sin(rawDelta),Math.cos(rawDelta)):rawDelta;
-  const body=start+delta*q;
-  frame[name]=body+((from.seam?from:to)[name]-body)*focus
+  const angle=name==='yaw'||name==='tilt';
+  const body=start+(angle?shortArc(end-start):end-start)*q;
+  const delta=(from.seam?from:to)[name]-body;
+  frame[name]=body+(angle?shortArc(delta):delta)*focus
  }
  return t===0?{...from}:t===1?{...to}:frame
 }

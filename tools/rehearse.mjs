@@ -6,7 +6,7 @@ import {performance} from 'node:perf_hooks';
 import {score,backOf,lightTable} from '../src/direction.mjs';
 import {planRows} from '../src/routes.mjs';
 import {scatter} from '../src/scatter.js';
-import {ease} from '../src/performance.mjs';
+import {ease,spreadFrame} from '../src/performance.mjs';
 
 const seed=Math.abs(parseInt(process.argv[2])||0);
 const live=process.argv.includes('--live');
@@ -68,7 +68,7 @@ for(let i=0;i*dt<40000;i++){
  if(t>=34&&t<36.25&&frame.expanded>.21){
   const p=frame.expanded,move=ease(p);
   const a=-.32*(1-move)*(1-ease((p-.08)/.41)),b=.62*(1-move)*(1-ease((p-.065)/.31));
-  const size=Math.max(3.99/.93,(aspect<1?5.61:5.06)/aspect);
+  const size=spreadFrame(aspect,.93);
   const r=size*(1-move)/(2*Math.tan(25*Math.PI/360))+36*move;
   origin.set(Math.sin(a)*Math.sin(b)*r,-Math.cos(a)*Math.sin(b)*r-.061*(1-move),Math.cos(b)*r+(.12+hinge)*(1-move));
   const focus=sheets[selected-1];

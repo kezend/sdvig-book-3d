@@ -3,9 +3,22 @@
 export const formations=['archive','tunnel','wave'];
 export const duration=2350, closeTime=2380;
 export const clamp01=x=>Math.min(1,Math.max(0,x));
+export const shortArc=radians=>Math.atan2(Math.sin(radians),Math.cos(radians));
+// Horizontal clearance includes the projecting linen corners, not
+// just the sheet. Use the same envelope on either side of a square.
+export const spreadFrame=(aspect,fill)=>Math.max(3.99/fill,5.68/aspect);
 export function ease(x){
  const t=clamp01(x);
  return t*t*(3-2*t)
+}
+// Release the reader's magnification before the leaves start to fan out.
+// Relative magnification is logarithmic so the centre never flies away
+// from an off-centre zoom. The reader's own framing is left untouched.
+export function releaseLens(zoom,progress){
+ const t=1-ease(progress/.26);
+ const fit=Math.min(1.08,zoom);
+ const value=fit*Math.pow(zoom/fit,t);
+ return {zoom:value,pan:t*value/zoom}
 }
 export function timeline(reduced=false){
  let target='wave',clock=0,travel=0,expanded=0,closing=0,goal='book',moving=!reduced;

@@ -2,7 +2,7 @@ import * as T from 'three';
 import {areaShadow,leafShadow,stitchOcclusion,studioLight,tableLight,paperLight,inkRoughness,edgeLight} from './light.js';
 import {makeBook,makeBinding} from './book.js';
 import {scatter} from './scatter.js';
-import {ease} from './performance.mjs';
+import {ease,releaseLens,shortArc,spreadFrame} from './performance.mjs';
 import {atmosphere,maskShader,beamShader,setShader,floorShader} from './atmosphere.js';
 export const sets=['Галерея','Бездна','Сканер','Красная комната'];
 export const looks=[
@@ -386,12 +386,16 @@ export function studio(el,model,invalidate=()=>{}){
    const focus=transition?.seam??(o.spine?view.seam:0),top=transition?0:o.spine?view.top:0;
    const baseHeight=Math.max((2.29+.76*top)/fill,(3.98-1.62*top)/camera.aspect);
    const blend=T.MathUtils.lerp;
-   const closedHeight=blend(orbit?Math.max(3.52/fill,3.84/camera.aspect):baseHeight,Math.max(.76/fill,1.34/camera.aspect),focus);
-   const spreadHeight=Math.max((orbit?3.99:3.71)/fill,(orbit?(camera.aspect<1?5.61:5.06):camera.aspect<1?5.22:4.69)/camera.aspect);
+   const closedHeight=blend(orbit?Math.max(3.52/fill,3.93/camera.aspect):baseHeight,Math.max(.76/fill,1.34/camera.aspect),focus);
+   const spreadHeight=orbit?spreadFrame(camera.aspect,fill):Math.max(3.71/fill,(camera.aspect<1?5.22:4.69)/camera.aspect);
    const size=blend(spreadHeight,closedHeight,bound);
-   const d=blend(size,Math.max(3.56/fill,3.8/camera.aspect),transition?0:shut)/(2*Math.tan(camera.fov*Math.PI/360));
+   const d=blend(size,Math.max(3.56/fill,3.93/camera.aspect),transition?0:shut)/(2*Math.tan(camera.fov*Math.PI/360));
    if(!transition&&(pull||shut)){
-    const towards=(a,b)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*(pull||shut);
+    if(progress>0){
+     const lens=releaseLens(zoom,progress);
+     zoom=lens.zoom;panX*=lens.pan;panY*=lens.pan
+    }
+    const towards=(a,b)=>a+shortArc(b-a)*(pull||shut);
     yaw=towards(yaw,shut?-.61:0);tilt=towards(tilt,shut?.67:0);
     zoom=blend(zoom,shut?1.05:show.zoom,pull||shut);
     panX=blend(panX,shut?0:show.panX,pull||shut);panY=blend(panY,shut?0:show.panY,pull||shut)
@@ -408,8 +412,8 @@ export function studio(el,model,invalidate=()=>{}){
    }
    if(show?.anchor){
     // Keep the focus print centred until it is clear of the camera.
-    tilt*=1-ease((progress-.065)/.31);
-    yaw*=1-ease((progress-.08)/.41)
+    tilt=shortArc(tilt)*(1-ease((progress-.065)/.31));
+    yaw=shortArc(yaw)*(1-ease((progress-.08)/.41))
    }
    const a=Math.sin(yaw),b=Math.cos(yaw),c=Math.cos(tilt),s=Math.sin(tilt);
    const target=new T.Vector3(0,-.061,.12+.47*open);

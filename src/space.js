@@ -6,7 +6,7 @@ import * as T from 'three';
 import {studio,looks,sets} from './studio.js';
 import {backOf,isDesk,specialView,lightTable,pinchPose,score,cues,bindingCamera} from './direction.mjs';
 import {foley} from './foley.mjs';
-import {formations,timeline,ease} from './performance.mjs';
+import {formations,timeline,ease,shortArc} from './performance.mjs';
 import {proofSet} from './proofs.js';
 const $=id=>document.getElementById(id), all=q=>Array.from(document.querySelectorAll(q)),on=(id,fn)=>$(id).onclick=fn;
 const paths={
@@ -87,8 +87,10 @@ function flightPose(key,animate=false){
   const to={...end,shut:+caseInAir(),seam:target.seam||0};
   dolly={ms:0,duration:1080+580*(start.seam+to.seam),from:start,to,binding:start}
  }else if(animate&&!reduced){
-  const delta=end.yaw-yaw;
-  dolly={ms:0,duration:660,from:{...view,panX,panY,yaw:end.yaw-Math.atan2(Math.sin(delta),Math.cos(delta)),tilt,zoom},to:end};
+  // Both axes are free in flight. A long orbit must not rewind its
+  // completed revolutions when a preset view is selected.
+  dolly={ms:0,duration:660,from:{...view,panX,panY,
+   yaw:end.yaw-shortArc(end.yaw-yaw),tilt:end.tilt-shortArc(end.tilt-tilt),zoom},to:end};
  }else{
   if(caseInAir())view={...target};
   ({yaw,tilt,panX,panY,zoom}=end);
@@ -319,6 +321,9 @@ async function openPrint(close=false){
   }
   await Promise.all([...need].map(loadPage));
   if(token!==request||!desk.active||currentPage()!==n)return;
+  // An old close-up or a rear view belongs to the previous selection.
+  // Reset behind the full table, before the new print comes into view.
+  if(n!==page||Math.cos(tilt)<0)flightPose('spread');
   page=n;opening=0;busy=false;present();gather(close)
  }catch{
   if(token===request)notify('Не удалось загрузить разворот. Попробуй ещё раз.')
