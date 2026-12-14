@@ -51,7 +51,7 @@ const vertexShader=`
  }`;
 const fragmentShader=`
  ${maskShader}
- uniform sampler2D ink,verso,fibres;
+ uniform sampler2D ink,verso,fibres,otherHalf;
  uniform float onTable,glass,hasBack,picked,focal,defocus;
  uniform vec3 lightDir, tint;
  uniform float gain, shade, mist, opacity, joinSide;
@@ -67,6 +67,8 @@ const fragmentShader=`
    vec3 front=texture2D(ink,back?rev:st,1.55*defocus).rgb;
    vec3 behind=mix(vec3(.985),texture2D(verso,back?st:rev,1.55*defocus).rgb,hasBack);
    vec3 printRGB=back?behind:front;
+   // The reverse of a floating spread reads left to right too.
+   if(back&&abs(joinSide)>.5)printRGB=texture2D(otherHalf,st,1.55*defocus).rgb;
    vec3 transmitted=back?front:behind;
    float pulp=texture2D(fibres,st*vec2(4.18,5.852)).r-.5;
    float inkLevel=1.-dot(printRGB,vec3(.21,.72,.07));
@@ -78,6 +80,7 @@ const fragmentShader=`
    float glint=pow(max(0.,dot(n,normalize(lightDir+vec3(0.,0.,1.)))),22.);
    vec3 diffuse=printRGB*(vec3(.31,.305,.296)+tint*.81*key);
    vec2 edge=min(st,1.-st)/max(fwidth(st),vec2(.0001));
+   if(joinSide*(paperUV.x-.5)<0.)edge.x=10000.;
    float cut=1.-smoothstep(.0,.72,min(edge.x,edge.y));
    vec3 colour=(diffuse*contactShade+(.021*glint+.052*rim)*tint+cut*.13)*shade;
    float body=.67+.35*abs(dot(n,lightDir));
@@ -139,9 +142,10 @@ function filament(count,lightDir,mist){
  }));
  mesh.name='Нить · разлёт';mesh.frustumCulled=false;
  const at=new V(),next=new V(),tangent=new V(),u=new V(),v=new V();
- function update(radius){
-  mesh.visible=radius>.0001&&count>1;
+ function update(radius,length=count){
+  mesh.visible=radius>.0001&&length>1;
   if(!mesh.visible)return;
+  if(path.points.length!==length)path.points=points.slice(0,length);
   path.getPoint(0,at);u.set(0,0,1);
   for(let i=0;i<=steps;i++){
    path.getPoint(min(1,(i+1)/steps),next);
@@ -190,7 +194,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
   const ink=prints[n-1],verso=prints[reverse[n]-1];
   const mat=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:{
    beforeLeaf:{value:new T.Matrix4()},afterLeaf:{value:new T.Matrix4()},bendPair:{value:new T.Vector4()},proximity:{value:new T.Vector2()},
-   ...uniforms,onTable,glass,verso:{value:verso||ink},hasBack:{value:+!!verso},fibres:{value:fibres},picked:{value:0},
+   ...uniforms,onTable,glass,verso:{value:verso||ink},otherHalf:{value:ink},hasBack:{value:+!!verso},fibres:{value:fibres},picked:{value:0},
    ink:{value:ink},curl:{value:0},twist:{value:0},shade:{value:1},focal:{value:0},defocus:{value:0},opacity:{value:1},joinSide:{value:0},lightDir,tint,gain,mist
   }});
   const sheet=new T.Mesh(geo,mat);
@@ -214,26 +218,29 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
   const depth=abs(curl)<.0001?0:(1-cos(curl))/curl;
   center.add(joint.set(side*(width+.0006),0,-depth).applyQuaternion(rotation).multiplyScalar(scale))
  }
- let grid,ratio,coverage,order;
+ let grid,pivots,ratio,coverage,order,sequence;
  const rollTurns=new Float32Array(count).fill(NaN);
  const levels=new Float32Array(count);
  const stack=Array.from({length:count},(_,i)=>i);
+ const pairs=rows.map(row=>row[0]-1);
  // Local contact heights in units of half a page. Sheets elsewhere on
  // the glass should stay flat even after a stack of 125 selections.
  function stackHeights(desk){
   const marks=desk.marks;
-  stack.sort((a,b)=>(marks.get(a+1)?.order||0)-(marks.get(b+1)?.order||0)||a-b);
-  for(let k=0;k<count;k++){
-   const i=stack[k],cell=grid[i],a=marks.get(i+1);
+  const layers=sequence?pairs:stack,cells=sequence?pivots:grid;
+  layers.sort((a,b)=>(marks.get(a+1)?.order||0)-(marks.get(b+1)?.order||0)||a-b);
+  for(let k=0;k<layers.length;k++){
+   const i=layers[k],cell=cells[i],a=marks.get(i+1);
    let floor=0;
    if(a?.order){
     for(let j=0;j<k;j++){
-     const below=stack[j],b=marks.get(below+1);
-     const x=abs((cell.x-grid[below].x)/cell.scale+a.x-(b?.x||0));
-     if(x>=2.02)continue;
-     const y=abs((cell.y-grid[below].y)/cell.scale+a.y-(b?.y||0));
+     const below=layers[j],b=marks.get(below+1);
+     const width=sequence?cell.span+cells[below].span+.02:2.02;
+     const x=abs((cell.x-cells[below].x)/cell.scale+a.x-(b?.x||0));
+     if(x>=width)continue;
+     const y=abs((cell.y-cells[below].y)/cell.scale+a.y-(b?.y||0));
      if(y>=2.82)continue;
-     const overlap=ease(min(2.02-x,2.82-y)/.08);
+     const overlap=ease(min(width-x,2.82-y)/.08);
      floor=max(floor,overlap*(levels[below]+.035+.19*(b?.lift||0)))
     }
    }
@@ -245,10 +252,18 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
   const {expanded,clock:t,travel=0,weights:[archive,tunnel,wave],page,rx,ry,flex}=frame;
   const pull=ease(expanded);
   const desk=frame.desk,d=(desk?.level||0)*archive;
+  sequence=desk?.sequence;
+  const units=sequence?rows.length:count;
+  const threadSpines=sequence&&archive<.5;
   const browsing=ease((desk?.fan||0)+(desk?.ring||0));
   onTable.value=d*pull*(1-browsing);glass.value=(desk?.glass||0)*onTable.value;
   if(aspect!==ratio||fill!==coverage){
    ratio=aspect;coverage=fill;grid=gridLayout(rows,aspect,fill);
+   pivots=rows.flatMap(row=>{
+    const first=grid[row[0]-1],last=grid[row.at(-1)-1];
+    const center={...first,x:(first.x+last.x)*.5,span:row.length};
+    return row.map(()=>center)
+   });
    // Lace the grid edge-to-edge without drawing a diagonal across the text.
    order=grid.map((_,i)=>i).sort((a,b)=>grid[a].row-grid[b].row||
      (grid[a].row%2?b-a:a-b))
@@ -265,62 +280,66 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
   // sheets drift towards its optical axis. Keep the start at folio 1
   // regardless of the time the audience spent in the other formations.
   const approach=ease((min(tunnel,expanded)-.45)/.55);
-  const passage=max(0,count-28)*.5*(1-cos(travel*.236))*approach;
+  const passage=max(0,units-(sequence?16:28))*.5*(1-cos(travel*.236))*approach;
   // Stretch the parade in depth before bringing its projected centres
   // together. The same corridor works in reverse on the way to the desk.
   const coil=1-(1-tunnel)**2;
   const compact=4*tunnel*(1-tunnel);
   const release=1-.19*sin(PI*expanded)**2;
   const pointer=desk?.held||desk?.hover;
-  const hover=grid[pointer-1],held=desk?.marks.get(pointer);
+  const hover=(sequence?pivots:grid)[pointer-1],held=desk?.marks.get(pointer);
   let raised=0;
   if(d>0){
    stackHeights(desk);
    for(const a of desk.marks.values())raised=max(raised,ease(a.focus))
   }
   for(let i=0;i<count;i++){
-   const sheet=sheets[i],u=i/max(1,count-1),idx=i+1;
-   const cell=grid[i],m=sheet.material.uniforms;
-   const pair=browsing>0?desk.sequence?.pages[idx]:null;
-   const leader=pair?.first||idx,paired=!!pair&&desk.paired;
-   const state=desk?.marks.get(idx),selected=desk?.selected===leader;
-   const close=ease(desk?.marks.get(leader)?.focus||0),height=state?.lift||0;
-   m.joinSide.value=0;
+   const sheet=sheets[i],idx=i+1,m=sheet.material.uniforms;
+   const pair=sequence?.pages[idx],cell=pair?pivots[i]:grid[i];
+   const leader=pair?.first||idx,wing=pair?.side||0;
+   const n=(pair?.number||idx)-1,u=n/max(1,units-1);
+   const state=desk?.marks.get(leader),selected=desk?.selected===leader;
+   const close=ease(state?.focus||0),height=state?.lift||0;
+   const crease=wing&&selected?desk.crease||0:0;
+   m.joinSide.value=wing;
    const offsetX=cell.x+(state?.x||0)*cell.scale,offsetY=cell.y+(state?.y||0)*cell.scale;
    const breeze=hover&&!desk.close?Math.exp(-((hover.x+(held?.x||0)*cell.scale-offsetX)**2+
      (hover.y+(held?.y||0)*cell.scale-offsetY)**2)/(cell.scale**2*9)):0;
    const back=reverse[idx],shadow=shadows[i];
    m.ink.value=((selected||close)&&frame.hd?.(idx))||prints[i];
+   m.otherHalf.value=((selected||close)&&wing&&frame.hd?.(idx-wing))||prints[i-wing];
    m.verso.value=((selected||close)&&back&&frame.hd?.(back))||prints[back-1]||prints[i];
    m.focal.value=onTable.value*close;
    m.defocus.value=d*pull*raised*(1-close)*ease((expanded-.58)/.42);
-   m.picked.value=frame.pointed===idx?1:selected&&frame.t==null?onTable.value*(1-close)*ease((expanded-.7)/.3):0;
+   m.picked.value=frame.pointed===leader?1:selected&&frame.t==null?onTable.value*(1-close)*ease((expanded-.7)/.3):0;
    m.opacity.value=1;sheet.material.polygonOffset=false;
    m.proximity.value.set(0,0);
    sheet.material.transparent=glass.value>.001;sheet.material.depthWrite=!sheet.material.transparent;
-   const anchor=frame.anchor===(paired?leader:idx);
-   const distance=abs((paired?leader:idx)-page)/count;
+   const anchor=frame.anchor===leader;
+   const distance=abs(leader-page)/count;
    const gathering=frame.anchor&&!anchor;
    const delay=gathering?.32+.27*distance:.035+.257*distance;
    const lift=ease((expanded-delay)/(gathering?.635-.25*distance:.68));
    sheet.visible=lift>.0002;
-   const reversed=!!(!paired&&state?.back&&back);
+   const reversed=!!(!pair&&state?.back&&back);
    const facePage=reversed?back:idx;
-   const side=anchor?(pair?.side||(facePage===page?-1:1)):(idx<=page?-1:1);
+   const side=anchor?(wing||(facePage===page?-1:1)):(leader<=page?-1:1);
+   const bank=wing?(leader<page?-1:1):side;
+   const origin=wing?0:side;
    const swish=sin(PI*lift);
    const phi=u*PI*2.35-t*.66-.91;
    const depth=cos(phi);
    const arch=.35*sin(t*.71+cell.x*.22+cell.row*.63);
-   const orbit=i*.604+travel*.19;
-   const clearance=(1-approach)*(1-ease((i-passage)/18));
-   const radius=4.72+.38*sin(i*.158+t*.55)+clearance*3.1;
-   const z=36-(12.4+(i-passage)*.765)*lane;
+   const orbit=n*.604+travel*.19;
+   const clearance=(1-approach)*(1-ease((n-passage)/18));
+   const radius=4.72+.38*sin(n*.158+t*.55)+clearance*3.1;
+   const z=36-(12.4+(n-passage)*(sequence?1.19:.765))*lane;
    // Freeze the branch of the angle during a morph so a rotating leaf
    // cannot suddenly flip through 180 degrees midway to the next shape.
    const roll=orbit-PI/2;
    if(frame.t!=null){
     const ref=frame.t<26.9?0:(26.9-21.7)*1.47;
-    rollTurns[i]=Math.round((i*.604+ref*.19-PI/2)/(2*PI))
+    rollTurns[i]=Math.round((n*.604+ref*.19-PI/2)/(2*PI))
    }else if(tunnel===0||(tunnel===1&&lift===1)||Number.isNaN(rollTurns[i]))rollTurns[i]=Math.round(roll/(2*PI));
    // A travelling, twisted ribbon. Each page is a separate curved surface.
    const length=portrait?17.1:20.1;
@@ -334,7 +353,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
     (gy*archive+waveY*wave)*(1-tunnel)+radius*sin(orbit)*lane*coil,
     (arch-cell.x**2*.008)*archive+(z-16*clearance)*tunnel+wz*wave
    );
-   const size=(archive*cell.scale+tunnel*lane*1.29+wave*fit*release*1.27)*(1-.44*compact);
+   const size=(archive*cell.scale+tunnel*lane*(sequence?1.035:1.29)+wave*fit*release*(sequence?1.02:1.27))*(1-.44*compact);
    const ax=.07*sin(t+cell.row)*archive-.46*tunnel;
    const ay=-cell.x*.015*archive+.2*tunnel;
    const az=.012*sin(t+cell.x*.21)*archive;
@@ -353,19 +372,21 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
     if(portrait)ribbon.premultiply(portraitTurn.setFromAxisAngle(vertical,PI/2*wave*lift));
     tmp.premultiply(ribbon)
    }
-   const flutter=sin(i*.145+4.4*lift);
+   const flutter=sin(n*.145+4.4*lift);
    sheet.position.set(
-    mix(side,placed.x,lift)+swish*(side*(portrait?.31:.92)+.24*flutter),
-    placed.y*lift+swish*.69*sin(i*.112+lift*2),
+    mix(origin,placed.x,lift)+swish*(bank*(portrait?.31:.92)+.24*flutter),
+    placed.y*lift+swish*.69*sin(n*.112+lift*2),
     mix(.084+.025*(1-distance),placed.z,lift)+swish*(.93+.49*flutter)
    );
    sheet.scale.setScalar(mix(.984,size,lift)*(1-(portrait?.21:.07)*swish));
-   sheet.quaternion.setFromEuler(euler.set(0,-side*(frame.hinge||0)*(1-lift),0)).multiply(tmp);
-   if(swish)sheet.rotateY(swish*(-side*.62+.17*flutter));
-   m.curl.value=(.13*archive+.33*tunnel+.21*wave+.082*sin(i*.17+1.45*t))*lift+swish*side*.56*flex;
-   m.twist.value=(.057+.035*wave)*sin(t*1.18+i*.122)*lift+swish*.13*flutter*flex;
-   m.shade.value=mix(.59,1,lift)*(.97-.21*wave*(1-depth)-.035*cos(i*.84));
-   if(frame.pointed===idx)m.shade.value+=.22;
+   sheet.quaternion.setFromEuler(euler.set(0,-origin*(frame.hinge||0)*(1-lift),0)).multiply(tmp);
+   if(swish)sheet.rotateY(swish*(-bank*.62+.17*flutter));
+   let angle=mix(frame.hinge||0,.04*archive+.11*tunnel+.07*wave,lift)+swish*.15*flex;
+   m.curl.value=(.13*archive+.33*tunnel+.21*wave+.082*sin(n*.17+1.45*t))*lift+swish*bank*.56*flex;
+   if(wing)m.curl.value*=.45;
+   m.twist.value=(.057+.035*wave)*sin(t*1.18+n*.122)*lift+swish*.13*flutter*flex;
+   m.shade.value=mix(.59,1,lift)*(.97-.21*wave*(1-depth)-.035*cos(n*.84));
+   if(frame.pointed===leader)m.shade.value+=.22;
    const tableMix=d*lift;
    let flip=0;
    const contact=(frame.anchor?ease((expanded-.94)/.06):ease((tableMix-.84)/.16))*(1-browsing);
@@ -374,18 +395,19 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
    if(tableMix>0){
     const level=height*.56+breeze*.047,spin=ease(state?.turn||0);
     const high=sin(spin*PI);
-    const dz=.012+cell.scale*(levels[i]+.047*breeze);
+    const dz=.012+cell.scale*(levels[leader-1]+.047*breeze);
     const top=11.4*close;
     placed.set(mix(offsetX,0,close),mix(offsetY,0,close),dz+top);
     sheet.position.lerp(placed,tableMix);
-    const scale=mix(cell.scale,min(15.96*fill*.918/2.8,15.96*aspect*.84/2)*(1-top/36),close);
+    const scale=mix(cell.scale,min(15.96*fill*(.918-.065*crease)/2.8,15.96*aspect*.84/(wing?4:2))*(1-top/36),close);
+    angle=mix(angle,.018+.04*close+.48*crease,tableMix);
     sheet.scale.setScalar(mix(sheet.scale.x,scale,tableMix));
     // Keep an explicit signed rotation for the verso. A shortest-path
     // slerp switches hemispheres when the lift tips past 180 degrees.
     flip=PI*spin*ease(tableMix);
-    tmp.setFromEuler(euler.set((-.12*level-.023*breeze)*(1-close),.08*height*(1-close),.016*sin(i*3.1)*(height+breeze)*(1-close)));
+    tmp.setFromEuler(euler.set((-.12*level-.023*breeze)*(1-close),.08*height*(1-close),.016*sin(n*3.1)*(height+breeze)*(1-close)));
     sheet.quaternion.slerp(tmp,tableMix);
-    m.curl.value=mix(m.curl.value,(.013+.006*cos(i*7)+level*.24+high*.34)*(1-.68*close),tableMix);
+    m.curl.value=mix(m.curl.value,(.013+.006*cos(n*7)+level*.24+high*.34)*(1-.68*close),tableMix);
     m.twist.value=mix(m.twist.value,(.009+.028*breeze)*sin(i*.28)*(1-close),tableMix);
     if(shadow.visible){
      const h=min(1,dz/cell.scale+close*4),s=shadow.material.uniforms;
@@ -401,41 +423,38 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
      // lifted sheet and settle the rest before it reaches the gutter.
      const bend=sin(PI*lift);
      sheet.position.set(
-      mix(side,placed.x,lift)+side*bend*(1.17+.46*distance),
-      placed.y*lift+bend*(.28*sin(cell.row*1.17)+.29*side),
+      mix(origin,placed.x,lift)+bank*bend*((wing?2.1:1.17)+.46*distance),
+      placed.y*lift+bend*(.28*sin(cell.row*1.17)+.29*bank),
       mix(.078+.042*(1-distance),min(placed.z,1.65),lift)+bend*(.55+.48*distance));
      sheet.scale.setScalar(mix(.984,cell.scale,lift));
-     sheet.quaternion.setFromEuler(euler.set(0,-side*(frame.hinge||0),0)).slerp(tmp,lift);
+     sheet.quaternion.setFromEuler(euler.set(0,-origin*(frame.hinge||0),0)).slerp(tmp,lift);
      flip=PI*spin*lift;
-     sheet.rotateY(-side*bend*.62);
+     sheet.rotateY(-bank*bend*.62);
      if(shadow.visible){
       shadow.position.x=sheet.position.x+cell.scale*.03;
       shadow.position.y=sheet.position.y-cell.scale*.04
      }
-     m.curl.value=mix(.04,m.curl.value,lift)+bend*.28*side*flex;
+     m.curl.value=mix(.04,m.curl.value,lift)+bend*.28*bank*flex;
      m.twist.value*=lift
     }
    }
    if(browsing>0&&tableMix>0){
-    const b=browsePose(pose,desk,pair?.number||idx,pair?desk.sequence.rows.length:count,aspect,fill,pair);
+    const b=browsePose(pose,desk,n+1,units,aspect,fill,pair);
     const influence=browsing*(gathering?ease((lift-.33)/.67):tableMix);
     const flipHeight=pair?0:Math.sin(ease(state?.turn||0)*PI);
     if(pair)flip*=1-influence;
     browsePosition.set(b.x*(1-close),b.y*(1-close),mix(b.z+flipHeight*3.25,11.4,close));
-    const focusScale=min(15.96*fill*.918/2.8,15.96*aspect*.88/(pair?.side?4:2))*(1-11.4/36);
+    const focusScale=min(15.96*fill*(.918-.065*crease)/2.8,15.96*aspect*.88/(wing?4:2))*(1-11.4/36);
     const scale=mix(b.scale,focusScale,close);
-    const curl=mix(pair?.side?.048:b.curl+.16*flipHeight,.011,close);
+    const curl=mix(wing?.048:b.curl+.16*flipHeight,.011,close);
     browseRotation.setFromEuler(euler.set(b.rx*(1-close),b.ry*(1-close),b.rz*(1-close)));
-    if(pair?.side){
-     join(browsePosition,browseRotation,pair.side,.06+.48*desk.crease*b.focus,scale,curl);
-     m.joinSide.value=pair.side*influence
-    }
+    angle=mix(angle,.06+.48*desk.crease*b.focus,influence);
     sheet.position.lerp(browsePosition,influence);
     sheet.scale.setScalar(mix(sheet.scale.x,scale,influence));
     sheet.quaternion.slerp(browseRotation,influence);
     if(browsing>.5)sheet.renderOrder=close>.05?1000000:2;
     m.curl.value=mix(m.curl.value,curl,influence);
-    m.twist.value=mix(m.twist.value,pair?.side?0:.03*sin(idx*.48)*(1-close),influence);
+    m.twist.value=mix(m.twist.value,.03*sin(idx*.48)*(1-close),influence);
     m.shade.value=mix(m.shade.value,mix(b.shade,1,close),influence)
    }
    if(anchor){
@@ -444,12 +463,11 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
     const move=ease((1-expanded)/.29),landing=ease((expanded-.145)/.47);
     const hinge=frame.hinge||0;
     const face=reversed?PI:0;
-    const size=mix(.984,pair?.side?min(1.38,aspect*2.15):min(1.86,aspect*3.1),landing);
+    const size=mix(.984,wing?min(1.38,aspect*2.15):min(1.86,aspect*3.1),landing);
     placed.set(0,0,.14+hinge+4.9*landing);
-    if(paired&&pair.side){
+    if(wing){
      tmp.setFromEuler(euler.set(-.12*landing,0,0));
-     join(placed,tmp,side,hinge+.13*landing,size,.086*landing);
-     m.joinSide.value=side
+     angle=mix(angle,hinge+.13*landing,move)
     }else{
      placed.x=side*(1-.59*landing);
      tmp.setFromEuler(euler.set(-.12*landing,-side*(hinge+.13*landing),0))
@@ -466,6 +484,23 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
     if(reversed&&back!==idx)m.verso.value=frame.hd?.(back)||prints[back-1]
    }
    if(flip)sheet.rotateY(flip);
+   if(threadSpines&&wing<=0){
+    // A single stitch per hinge avoids a tight loop between two nearly
+    // coincident control points when the wave becomes a helix.
+    hook.set(0,-1.391,0).applyQuaternion(sheet.quaternion).multiplyScalar(sheet.scale.x).add(sheet.position);
+    thread.points[n].set(0,-.55+1.1*u,.108).lerp(hook,pull)
+   }
+   // All motion above describes the spine. Offset the two halves only
+   // after blending, so morphs and interrupted gestures cannot split them.
+   if(wing){
+    m.twist.value=0;
+    join(sheet.position,sheet.quaternion,wing,angle,sheet.scale.x,m.curl.value);
+    if(shadow.visible){
+     shadow.position.x+=joint.x;
+     shadow.position.y+=joint.y;
+     shadow.material.uniforms.width.value=cos(angle)
+    }
+   }
    if(anchor&&expanded<.53&&expanded>.078){
     sheet.updateWorldMatrix(true,false);
     const incoming={sheet,side,reversed,progress:expanded,matrix:sheet.matrixWorld,curl:m.curl.value,twist:m.twist.value};
@@ -473,6 +508,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
    }
    // Thread the bottom edge of each leaf. In the archive the thread
    // reverses direction on alternate rows and lies in the negative space.
+   if(threadSpines)continue;
    hook.set(0,-1.388,0).applyQuaternion(sheet.quaternion).multiplyScalar(sheet.scale.x).add(sheet.position);
    const knot=thread.points[i];
    knot.set(0,-.55+1.1*u,.108);
@@ -497,15 +533,18 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
    for(let i=0;i<count;i++){
     const sheet=sheets[i],m=sheet.material.uniforms;
     if(!sheet.visible)continue;
-    if(sheets[i-1]?.visible){
-     const a=sheets[i-1].material.uniforms;
-     m.beforeLeaf.value.multiplyMatrices(inverse[i-1],sheet.matrix);
+    const pair=sequence?.pages[i+1],index=pair?.side>0?-1:0;
+    const before=pair?rows[pair.number-2]?.at(index)-1:i-1;
+    const after=pair?rows[pair.number]?.at(index)-1:i+1;
+    if(sheets[before]?.visible){
+     const a=sheets[before].material.uniforms;
+     m.beforeLeaf.value.multiplyMatrices(inverse[before],sheet.matrix);
      m.bendPair.value.x=a.curl.value;m.bendPair.value.y=a.twist.value;
      m.proximity.value.x=strength
     }
-    if(sheets[i+1]?.visible){
-     const b=sheets[i+1].material.uniforms;
-     m.afterLeaf.value.multiplyMatrices(inverse[i+1],sheet.matrix);
+    if(sheets[after]?.visible){
+     const b=sheets[after].material.uniforms;
+     m.afterLeaf.value.multiplyMatrices(inverse[after],sheet.matrix);
      m.bendPair.value.z=b.curl.value;m.bendPair.value.w=b.twist.value;
      m.proximity.value.y=strength
     }
@@ -514,7 +553,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
   // When indexing changes from folio order to a serpentine grid, withdraw
   // the thread before re-lacing. Otherwise it cuts diagonally across print.
   const laced=ease((max(archive,tunnel,wave)-.81)/.19);
-  thread.update((.019*wave+.015*tunnel+.017*archive)*ease((expanded-.8)/.18)*(1-d)*laced)
+  thread.update((.019*wave+.015*tunnel+.017*archive)*ease((expanded-.8)/.18)*(1-d)*laced,threadSpines?units:count)
   return proof
  }
  function pick(ray){
@@ -523,7 +562,8 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
   const hit=hits.sort((a,b)=>b.object.renderOrder-a.object.renderOrder||a.distance-b.distance)[0];
   if(!hit)return null;
   const page=hit.object.userData.page;
-  const facing=hit.face.normal.z<-.5?reverse[page]||page:page;
+  const verso=sequence?page-sequence.pages[page].side:reverse[page]||page;
+  const facing=hit.face.normal.z<-.5?verso:page;
   return {page,facing,scale:grid[0].scale,center:hit.object.getWorldPosition(new V())}
  }
  function dispose(){

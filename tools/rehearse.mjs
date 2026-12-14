@@ -3,7 +3,7 @@
 import * as T from 'three';
 import {setTimeout as delay} from 'node:timers/promises';
 import {performance} from 'node:perf_hooks';
-import {score,backOf,lightTable} from '../src/direction.mjs';
+import {score,backOf,lightTable,spreadSequence} from '../src/direction.mjs';
 import {planRows} from '../src/routes.mjs';
 import {scatter} from '../src/scatter.js';
 import {ease,spreadFrame} from '../src/performance.mjs';
@@ -13,6 +13,7 @@ const live=process.argv.includes('--live');
 const aspect=[16/9,390/844,1,16/10,21/9,820/1180,844/390,4/3][seed%8];
 const selected=1+(98+seed*37)%125, page=selected-selected%2;
 const rows=planRows(125),reverse=Array.from({length:126},(_,n)=>backOf(n,125,false));
+const sequence=spreadSequence(rows);
 const field=scatter(rows,rows.flat().map(n=>({n})),{reverse});
 const sheets=field.group.children.slice(0,125);
 const lighting={key:0xffffff,edge:0xffeaaa,loc:[-3,2,3]};
@@ -24,7 +25,7 @@ const origin=new T.Vector3(),axis=new T.Vector3(),point=new T.Vector3();
 const ray=new T.Raycaster();
 const flex=seed%11/10,hinge=.47*(seed%7)/6;
 const desk=lightTable(),dt=1000/[24,30,60,48][seed%4];
-desk.enter(seed%2?'table':'glass',selected);
+desk.enter(seed%2?'table':'glass',selected,125,sequence);
 const start=performance.now();
 for(let i=0;i*dt<40000;i++){
  if(live){
@@ -36,8 +37,8 @@ for(let i=0;i*dt<40000;i++){
  if(t<15){
   const step=Math.floor(t*30);
   if(i%11===0){
-   const n=(seed*71+step*17)%125+1;
-   desk.select(n);desk.hover=step%125+1;
+   const n=sequence.pages[(seed*71+step*17)%125+1].first;
+   desk.select(n);desk.hover=sequence.pages[step%125+1].first;
    if(i%33===0)desk.flip();
    desk.close=i%44===0?n:0;
    const a=desk.leaf(n);
@@ -46,7 +47,7 @@ for(let i=0;i*dt<40000;i++){
   desk.step(dt);
   if([...desk.marks.values()].filter(a=>a.focus>.012).length>1)stats.focusOverlap++;
   frame={weights:[1,0,0],expanded:1,clock:t,desk,rx:0,ry:0}
- }else frame=score(t,selected);
+ }else frame=score(t,selected,sequence);
  const before=performance.now();
  field.update({...frame,flex,hinge,page},aspect,.96,lighting,1);
  field.group.updateMatrixWorld(true);

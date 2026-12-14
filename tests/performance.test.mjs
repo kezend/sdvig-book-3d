@@ -103,6 +103,16 @@ test('the finale restores all mesh transforms, materials, original cover and fol
  assert.equal(b.group.getObjectByName('Печать').material.map,cover);
  assert.ok(b.group.getObjectByName('Нить'))
 });
+test('a spread assembled from individual PDF pages renders both prints once',async()=>{
+ const seen=[],counts=[];
+ const source={render:async ix=>{seen.push(ix);return {canvas:{ix}}}};
+ const {rows,images}=await proofSet({source,total:6,split:false,current:()=>true,
+  progress:(n,size)=>counts.push([n,size]),fit:c=>c.ix});
+ assert.deepEqual(rows,[[1],[2,3],[4,5],[6]]);
+ assert.deepEqual(seen,[0,1,2,3,4,5]);
+ assert.deepEqual(images,[0,1,2,3,4,5]);
+ assert.deepEqual(counts,[[1,4],[2,4],[3,4],[4,4]])
+});
 test('local PDF previews respect single insertions and discard an interrupted source',async()=>{
  const split=pdfLayout([false,true,false,true]),seen=[];
  const source={render:async ix=>{seen.push(ix);return {canvas:{ix}}}};

@@ -253,12 +253,13 @@ body.atDesk #lights .sound{order:2}
 #deskbar{justify-self:center;gap:3px}
 #deskbar button{font-size:13px;padding:0 10px}
 #deskbar .ico{padding:0;width:32px}
-#examine{min-width:64px;font-weight:500;font-variant-numeric:tabular-nums}
+#examine{min-width:clamp(81px,10vw,98px);white-space:nowrap;font-weight:500;font-variant-numeric:tabular-nums}
 #deskbar #toSpread{background:white;color:#131315;font-weight:500}
 #turnLeaf svg,#toSpread svg{width:16px}
 body.atDesk #gather{display:none}
 body.atDesk #formations .sep{display:none}
-body.atDesk #caption{border-radius:18px;padding:6px 12px;background:#141417d6;bottom:79px}
+body.performing #caption{border-radius:18px;padding:6px 12px;background:#141417e8}
+body.atDesk #caption{bottom:79px}
 #caption:empty{display:none}
 body.galleryLight:not([data-mode=orbit]) #caption{color:#111;text-shadow:0 1px 5px white}
 body.galleryLight:not([data-mode=orbit]) #scrub{filter:invert(.83)}

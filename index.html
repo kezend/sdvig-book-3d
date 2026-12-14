@@ -172,7 +172,7 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 @media(max-width:860px){#snap{bottom:115px}#snap h2,#snap p{display:none}}
 @media(max-height:560px){#snap{left:12px;bottom:54px}#snap h2,#snap p{display:none}#startMovie{margin:0;font-size:13px}}
 </style>
-<link rel="stylesheet" href="viewer/navigation.css?v=10.0">
+<link rel="stylesheet" href="viewer/navigation.css?v=10.4">
 </head>
 <body data-mode="studio">
 <div id="scene">
@@ -199,10 +199,10 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <div class="pill" id="flightTools" role="group" aria-label="Ракурс в полёте">
 <button data-flight="spread" class="on">Разворот</button><button data-flight="case">Обложка</button><button data-flight="seam">Шов</button><button data-flight="reverse">Оборот</button>
 <div class="sep"></div><button id="circle" data-i="orbit" title="Включить или остановить облёт" aria-pressed="false">Облёт</button>
-<button id="scatter" data-i="scatter" title="Разлететься по листам · X">Разлёт</button>
+<button id="scatter" data-i="scatter" title="Разлететься по разворотам · X">Разлёт</button>
 <button id="play40" data-i="play" title="Автоматический показ · 40 секунд">Показ 40 с</button>
 </div>
-<div class="pill" id="formations" role="group" aria-label="Разлёт страниц" hidden>
+<div class="pill" id="formations" role="group" aria-label="Разлёт разворотов" hidden>
 <button data-form="archive" data-i="archive">Архив</button>
 <button data-form="tunnel" data-i="tunnel">Тоннель</button>
 <button data-form="wave" data-i="wave">Волна</button>
@@ -246,13 +246,13 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 </div>
 <div class="pill" id="deskbar" hidden>
 <input id="browseScrub" type="range" min="1" max="63" step="1" aria-label="Выбрать разворот" hidden>
-<button id="leafPrev" class="ico" data-i="left" title="Предыдущий лист"></button>
-<button id="examine" title="Приблизить выбранный лист"></button>
-<button id="leafNext" class="ico" data-i="right" title="Следующий лист"></button>
+<button id="leafPrev" class="ico" data-i="left" title="Предыдущий разворот"></button>
+<button id="examine" title="Приблизить разворот"></button>
+<button id="leafNext" class="ico" data-i="right" title="Следующий разворот"></button>
 <div class="sep"></div>
-<button id="turnLeaf" data-i="flip" title="Перевернуть лист · F">Оборот</button>
+<button id="turnLeaf" data-i="crease" title="Согнуть разворот · F" aria-pressed="false">Сгиб</button>
 <button id="toSpread" data-i="read">В книгу</button>
-<button id="tidy" class="ico" data-i="grid" title="Вернуть все листы на места"></button>
+<button id="tidy" class="ico" data-i="grid" title="Вернуть развороты на места"></button>
 </div>
 <div id="progress"><input id="scrub" aria-label="Выбрать страницу" type="range" min="1" max="125" value="114">
 <div id="nav" class="pill"><button id="gallerybtn" class="ico" data-i="grid" title="Флэтплан · G"></button><div class="sep"></div><button id="prev" class="ico" data-i="left" title="Назад"></button><button id="number" title="Перейти к странице">114 – 115</button><button id="next" class="ico" data-i="right" title="Дальше"></button><div class="sep"></div><button id="play" class="ico" title="Автопоказ" data-i="play"></button></div>
@@ -290,10 +290,10 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <dt>Два пальца</dt><dd>Масштаб</dd>
 <dt>Ладонь на ½ с</dt><dd>Пауза и продолжение</dd>
 <dt>Кулак на ½ с</dt><dd>Закрыть и погасить свет</dd>
-<dt>Щипок на 3D-столе</dt><dd>Взять лист</dd>
+<dt>Щипок на 3D-столе</dt><dd>Взять разворот</dd>
 </dl>
 <p>Начни с двух раскрытых ладоней рядом. Для зума разведи большой и указательный пальцы, остальные согни. После финала взмахни рукой, чтобы открыть книгу.</p>
-<p>На столе сведи большой и указательный пальцы над листом. Перемести его или поднеси руку ближе к камере для просмотра.</p>
+<p>На столе сведи большой и указательный пальцы над разворотом. Перемести его или поднеси руку ближе к камере для просмотра.</p>
 <button class="solid" id="rehearse">Полёт без меню · H</button>
 <button class="solid white" id="startcam">Включить камеру</button>
 </section>
@@ -301,9 +301,9 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <div class="row"><h2>Как смотреть</h2><button class="ico close" data-i="x" title="Закрыть"></button></div>
 <dl><dt>Листать</dt><dd>Свайп по листу или ← →</dd><dt>Повернуть</dt><dd>Тяни за фон или зажми Alt</dd><dt>Загнуть угол</dt><dd>Потяни по диагонали</dd><dt>Сверху</dt><dd>T в студии</dd><dt>Приблизить</dt><dd>Колесо или двойной клик</dd><dt>Сдвинуть</dt><dd>Shift и перетаскивание</dd><dt>Сбросить вид</dt><dd>0</dd><dt>Флэтплан</dt><dd>G</dd><dt>Сменить свет</dt><dd>1 — 4</dd><dt>Автопоказ</dt><dd>Пробел</dd><dt>Скрыть меню</dt><dd>H</dd><dt>Разлёт / сборка</dt><dd>X</dd><dt>Сменить форму</dt><dd>← →</dd><dt>Пауза в разлёте</dt><dd>Пробел</dd><dt>Финал / открыть</dt><dd>C</dd></dl>
 <p>Во флэтплане нажми на миниатюру, чтобы читать разворот, или на номер под ней, чтобы открыть одну страницу. Кнопка с цепочкой копирует ссылку на текущий вид.</p><p>«Полёт» плавно обходит книгу по кругу. В «Кадрах» собраны оба разворота, момент перелистывания, обложка и шов. Стрелки переключают кадры. В «Переплёте» выбери «Шов» для крупного плана.</p>
-<p>Быстро проведи вверх или вниз по внешнему обрезу, чтобы пролистать несколько разворотов. На 3D-столе тяни за лист, чтобы переместить его. Клик приближает, F переворачивает. Включи «На просвет» и наложи два листа друг на друга.</p>
+<p>Быстро проведи вверх или вниз по внешнему обрезу, чтобы пролистать несколько разворотов. На 3D-столе тяни за любую половину разворота. Клик приближает его, F сгибает и расправляет. Включи «На просвет» и наложи два разворота друг на друга.</p>
 <p>«Показ 40 с» в «Полёте» запускается без камеры. Пробел ставит показ на паузу, стрелки переключают сцены, Esc возвращает книгу. Звук включается отдельно.</p>
-<p>В «Волне» тяни страницу вдоль волны, в «Тоннеле» — вверх или вниз. За фон можно вращать всю сцену. Нажми на лист, чтобы рассмотреть его. Esc вернёт тебя к тому же месту.</p>
+<p>В «Волне» тяни разворот вдоль волны, в «Тоннеле» — вверх или вниз. За фон можно вращать всю сцену. Нажми на любую половину разворота, чтобы рассмотреть его целиком. Esc вернёт тебя к тому же месту.</p>
 <p>В «Веере» и «Орбите» выбирай разворот движением вбок, колёсиком или стрелками. Потяни вверх, чтобы увеличить его, и вниз, чтобы отложить. F сгибает и расправляет разворот, Enter открывает его в книге. «Орбиту» можно крутить по кругу.</p>
 <button class="solid white" id="sourcebtn">Выбрать PDF</button>
 </section>
@@ -349,6 +349,6 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <script id="photos" type="application/json">["art/still-0.jpg?v=d99af5a00d10", "art/still-1.jpg?v=d99af5a00d10", "art/still-2.jpg?v=d99af5a00d10", "art/still-3.jpg?v=d99af5a00d10", "art/still-4.jpg?v=d99af5a00d10", "art/still-5.jpg?v=d99af5a00d10", "art/still-6.jpg?v=d99af5a00d10"]</script>
 
 <script defer src="viewer/hands.js?v=8.0"></script>
-<script defer src="viewer/space.js?v=10.2"></script>
+<script defer src="viewer/space.js?v=10.4"></script>
 
 </body></html>

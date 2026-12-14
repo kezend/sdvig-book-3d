@@ -55,7 +55,7 @@ export function lightTable(reduced=false){
   sequence:null,folded:false,crease:0};
  const api={...rest,marks,leaf,
   get browsing(){return api.active&&isBrowse(api.layout)},
-  get paired(){return api.browsing&&!!api.sequence},
+  get paired(){return !!api.sequence},
   get index(){return api.paired?api.sequence.pages[api.selected]?.number||1:api.selected},
   enter(key,p,count=0,sequence=null){
    api.layout=isBrowse(key)?key:'table';
@@ -80,11 +80,15 @@ export function lightTable(reduced=false){
   },
   flip(){
    if(!api.selected)return;
-   if(api.paired){api.folded=!api.folded;return}
+   if(api.paired){
+    if(api.sequence.pages[api.selected].side)api.folded=!api.folded;
+    return
+   }
    const a=leaf(api.selected);a.back=!a.back
   },
   clear(){
    api.close=api.held=api.hover=0;
+   api.folded=false;
    for(const a of marks.values()){a.dx=a.dy=0;a.back=false}
   },
   leave(){api.active=false;api.lit=false;api.preview=null;api.scrubbing=api.held=api.hover=api.close=0},
@@ -101,6 +105,7 @@ export function lightTable(reduced=false){
    follow(api,'glass',+api.lit,120);
    follow(api,'fan',+(api.active&&api.layout==='fan'),153);
    follow(api,'ring',+(api.active&&api.layout==='ring'),153);
+   follow(api,'crease',+api.folded,142);
    if(api.fan||api.ring){
     const target=api.scrubbing||api.sequence?.pages[api.selected]?.number||api.selected;
     const count=api.sequence?.rows.length||api.count;
@@ -109,7 +114,6 @@ export function lightTable(reduced=false){
     follow(api,'ringAt',api.ringAt+offset,api.scrubbing?36:122);
     follow(api,'spread',api.aperture,90);
     follow(api,'pitch',api.incline,90);
-    follow(api,'crease',+api.folded,142)
    }
    if(api.hover)leaf(api.hover);
    // Finish lowering a previous proof before another crosses the centre.
@@ -134,12 +138,13 @@ export function lightTable(reduced=false){
 export const cues=[0,5,10,15,22,28,34,40];
 // Absolute cues keep scrubbing, pause and slow frames deterministic. Travel
 // can continue while the camera is inside the helix, never while gathering.
-export function score(t,p){
+export function score(t,p,sequence=null){
+ if(sequence)p=sequence.pages[p].first;
  t=clamp01(t/40)*40;
  const ramp=(a,b)=>ease((t-a)/(b-a));
  const tunnel=ramp(20.3,22.9)*(1-ramp(26.9,29.4)),archive=ramp(26.9,29.4);
  const level=ramp(27.5,29.5),focus=ramp(30,32);
- const desk={level,glass:ramp(28,30)*(1-ramp(34,35.7)),selected:p,
+ const desk={sequence,paired:!!sequence,level,glass:ramp(28,30)*(1-ramp(34,35.7)),selected:p,
    marks:new Map([[p,{x:0,y:0,order:2,turn:0,lift:focus,focus}]]),hover:0};
  return {
    t,weights:[archive,tunnel,Math.max(0,1-tunnel-archive)],clock:t,

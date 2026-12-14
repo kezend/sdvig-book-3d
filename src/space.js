@@ -1,5 +1,5 @@
 import {inspectPdf,sourceLayer,folioAt,leftSlot,adjacent} from './pdf-layout.mjs';
-import {parseHash,hashFor,spreadAt,names,chapters} from './routes.mjs';
+import {parseHash,hashFor,spreadAt,planRows,names,chapters} from './routes.mjs';
 import {paperMotion,paperGesture,pullProgress,commitPull,wheelTurns,dogear} from './gestures.mjs';
 import {flatplan} from './plan.js';
 import * as T from 'three';
@@ -11,7 +11,7 @@ import {proofSet} from './proofs.js';
 const $=id=>document.getElementById(id), all=q=>Array.from(document.querySelectorAll(q)),on=(id,fn)=>$(id).onclick=fn;
 const paths={
 sun:'M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6 6M18 18L19 19M5 19L6 18M18 6L19 5M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0',
-flip:'M3 8a10 5 0 0 1 18 2m-4-1 4 2 1-4M21 16a10 5 0 0 1-18-2m4 1-4-2-1 4M12 7v10',
+crease:'M2 5l10 4 10-4v12l-10 4-10-4ZM12 3v2m0 4v2m0 3v2m0 3v2',
 sound:'M3 9h4l5-4v14l-5-4H3ZM16 8c2 2 2 6 0 8M19 5a10 10 0 0 1 0 14',
 mute:'M3 9h4l5-4v14l-5-4H3ZM16 10l5 5M21 10l-5 5',
 scatter:'M5 8 2 5l4-3 4 5ZM15 9l2-6 5 2-2 6ZM3 15l6-3 3 6-6 3ZM14 15l6-1 1 7-6 1Z',
@@ -147,7 +147,7 @@ function showUI(){
  $('showplay').hidden=!active||desk.active||!!returning;
  deskUI();
  $('motion').disabled=!!requestedForm||show.goal!=='out';
- if(requestedForm)$('motion').textContent=(reel?.count||0)+' / '+total;
+ if(requestedForm)$('motion').textContent=(reel?.count||0)+' / '+(reel?.length||planRows(total,false,split).length);
  else $('motion').innerHTML=icon(show.moving?'pause':'play')+(show.moving?'Пауза':'Продолжить');
  const selected=requestedForm|| (desk.active?desk.layout:show.target);
  select('[data-form]','form',selected==='glass'?'table':selected);
@@ -167,10 +167,10 @@ function resetShow(drop=false){
 }
 function mountProofs(){
  if(reel)return reel.ready;
- const job=reel={count:0};
- job.ready=proofSet({pages,total,source,split,fit,current:()=>reel===job,progress:n=>{
-  job.count=n;if(requestedForm)$('motion').textContent=n+' / '+total;
-  if(film?.loading)$('time40').textContent=n+' / '+total
+ const job=reel={count:0,length:planRows(total,false,split).length};
+ job.ready=proofSet({pages,total,source,split,fit,current:()=>reel===job,progress:(n,length)=>{
+  job.count=n;if(requestedForm)$('motion').textContent=n+' / '+length;
+  if(film?.loading)$('time40').textContent=n+' / '+length
  }}).then(result=>{
   if(!result||reel!==job)return false;
   job.sequence=spreadSequence(result.rows);
@@ -206,15 +206,16 @@ async function scatterInto(key=show.target,resume=null){
  if(requestedForm!==key||mode!=='orbit')return;
  requestedForm=null;
  if(mounted){
+  desk.sequence=reel.sequence;
   if(isDesk(key)){
-   desk.enter(key,entry,total,reel.sequence);selectPrint(desk.selected);
+   desk.enter(key,entry,total);selectPrint(desk.selected);
    helptext(isBrowse(key)?'Тяни вбок — выбрать разворот · вверх — увеличить · F — сгиб':
-    'Потяни лист, чтобы сдвинуть · клик приближает · F переворачивает');
+    'Тяни за любую половину · клик приближает разворот · F — сгиб');
    show.show('archive')
   }else{
    show.show(key,resume);
-   const action=key==='wave'?'Тяни лист вдоль волны':key==='tunnel'?'Тяни лист вверх или вниз':'Тяни за фон для вращения';
-   helptext(action+' · клик по листу — рассмотреть')
+   const action=key==='wave'?'Тяни вдоль волны':key==='tunnel'?'Тяни вверх или вниз':'Тяни за фон для вращения';
+   helptext(action+' · клик — увеличить разворот')
   }
   if(dolly?.binding)dolly.release=true;else audio.play('sweep',-.18);
  }
@@ -228,7 +229,7 @@ function gather(close=false){
  if(!prepareStage())return;
  clearProbe();returnShot=null;
  if(desk.active){
-  if((facing()||desk.selected)===page){
+  if(desk.selected===leader(page)){
    returning={...desk,marks:new Map([...desk.marks].map(([n,a])=>[n,{...a}]))}
   }
   desk.leave();grip=null;deskView=null;
@@ -256,7 +257,7 @@ function advanceShow(dt){
   probe.ms+=dt;
   if(probe.ms>=42){
    probe.ms=0;
-   const n=space.leafAt(probe.x,probe.y)?.page||0;
+   const n=leader(space.leafAt(probe.x,probe.y)?.page||0);
    if(pointed!==n){pointed=n;dirty=true}
    surface.style.cursor=n?'pointer':'grab'
   }
@@ -288,13 +289,9 @@ on('curtain',finale);
 on('motion',()=>{if(paused)hands.resume();show.pause();showUI()});
 all('[data-form]').forEach(b=>b.onclick=()=>scatterInto(b.dataset.form));
 
-// Pages on the desk are proof copies. Their order, flip, lift and displacement
-// never feed back into the reader or the imported PDF.
-const reverse=n=>backOf(n,total,split);
-const facing=()=>!desk.paired&&desk.selected&&desk.leaf(desk.selected).back?reverse(desk.selected):desk.selected;
-const leader=p=>desk.paired&&p?desk.sequence.pages[p].first:p;
-const cursorIndex=()=>desk.paired?desk.index:currentPage();
-const currentPage=()=>desk.selected&&(desk.active||show.goal==='out'&&!film)?(facing()||desk.selected):page;
+// Keep links in printed page numbers and use spread ordinals for gestures.
+const leader=p=>desk.sequence?.pages[p]?.first??p;
+const currentPage=()=>desk.selected&&(desk.active||show.goal==='out'&&!film)?desk.selected:page;
 const deskReady=()=>desk.active&&frame.expanded===1&&frame.weights[0]===1&&desk.level>.96;
 function cancelOpen(){
  if(opening&&opening===request){request++;busy=false}
@@ -308,34 +305,28 @@ function deskUI(){
  $('shapeTune').hidden=$('browseScrub').hidden=!desk.browsing;
  $('deskbar').hidden=!active;
  if(!active)return;
- const side=facing(),pair=desk.paired&&desk.sequence.pages[p];
- const number=pair?pair.number:side||p,label=pair?pair.label:side||'Пусто';
+ const {number,label,side}=desk.sequence.pages[p];
  if(desk.browsing){
   const ring=desk.layout==='ring';
   $('shapeTune').querySelector('span').textContent=ring?'Наклон':'Размах';
   range('shapeAmount',Math.round((ring?desk.incline:desk.aperture)*100));
   $('browseScrub').max=desk.count;range('browseScrub',number);
+  $('browseScrub').disabled=desk.count===1;
   $('browseScrub').setAttribute('aria-valuetext',label+' · '+number+' из '+desk.count)
  }
- $('tidy').title=desk.browsing?'Сбросить ракурс и сгиб':'Вернуть все листы на места';
+ $('tidy').title=desk.browsing?'Сбросить ракурс и сгиб':'Вернуть развороты на места';
  $('lightBox').classList.toggle('on',desk.lit);
  $('lightBox').setAttribute('aria-pressed',String(desk.lit));
  $('examine').textContent=(desk.close?'− ':'+ ')+label;
- $('examine').title=(desk.close?'Отдалить ':'Приблизить ')+(pair?.side?'разворот ':'лист ')+label;
+ $('examine').title=(desk.close?'Отдалить ':'Приблизить ')+(side?'разворот ':'лист ')+label;
  $('leafPrev').disabled=desk.count<2||number<=1&&desk.layout!=='ring';
  $('leafNext').disabled=desk.count<2||number>=desk.count&&desk.layout!=='ring';
- $('leafPrev').title=pair?'Предыдущий разворот':'Предыдущий лист';
- $('leafNext').title=pair?'Следующий разворот':'Следующий лист';
- const fold=$('turnLeaf'),pressed=pair?desk.folded:desk.leaf(p).back;
- if(fold.dataset.action!==desk.layout){
-  fold.dataset.action=desk.layout;
-  fold.innerHTML=icon(pair?'read':'flip')+(pair?'Сгиб':'Оборот')
- }
- fold.hidden=!!pair&&!pair.side;
- fold.title=pair?(pressed?'Расправить разворот · F':'Согнуть разворот · F'):'Перевернуть лист · F';
+ const fold=$('turnLeaf'),pressed=!!side&&desk.folded;
+ fold.disabled=!side;
+ fold.title=!side?'Одиночный лист без сгиба':pressed?'Расправить разворот · F':'Согнуть разворот · F';
  fold.classList.toggle('on',pressed);
  fold.setAttribute('aria-pressed',String(pressed));
- $('toSpread').title=side?'Открыть в книге · '+label:'Вернуться к лицевой стороне · '+p;
+ $('toSpread').title='Открыть в книге · '+label;
  for(const key of ['turnLeaf','leafPrev','leafNext','examine','toSpread','tidy'])$(key).setAttribute('aria-label',$(key).title);
  dirty=true
 }
@@ -350,7 +341,7 @@ function selectPrint(n){
  else loadProof(n)
 }
 function loadProof(n){
- const media=p=>desk.paired?desk.sequence.rows[desk.sequence.pages[p].number-1]:[p,reverse(p)];
+ const media=p=>desk.sequence.rows[desk.sequence.pages[p].number-1];
  const keep=new Set([1,...media(n),...ids(page),...ids(next(1)),...ids(next(-1))]);
  for(const [p,a] of desk.marks)if(a.focus>.012)for(const id of media(p))keep.add(id);
  for(const p of store.keys())if(!keep.has(p))release(p);
@@ -376,7 +367,7 @@ function inspectPrint(p=desk.selected){
  deskUI();audio.play(back?'land':'lift')
 }
 function flipPrint(){
- if(!desk.active||desk.paired&&!desk.sequence.pages[desk.selected].side)return;
+ if(!desk.active||!desk.sequence.pages[desk.selected].side)return;
  cancelOpen();
  desk.flip();deskUI();recordRoute(true);audio.play('fold',.22)
 }
@@ -406,9 +397,9 @@ function startLeaf(x,y){
  if(!h)return null;
  if(desk.browsing)return beginBrowse(x,y,h.page);
  selectPrint(h.page);
- const a=desk.leaf(h.page);
- desk.held=h.page;audio.play('lift',x/innerWidth*2-1);
- return {x,y,p:h.page,ox:a.x,oy:a.y,scale:h.scale*innerHeight*framing.zoom/15.96,
+ const p=leader(h.page),a=desk.leaf(p);
+ desk.held=p;audio.play('lift',x/innerWidth*2-1);
+ return {x,y,p,ox:a.x,oy:a.y,scale:h.scale*innerHeight*framing.zoom/15.96,
   cx:h.x,cy:h.y}
 }
 function moveLeaf(held,x,y){
@@ -427,7 +418,7 @@ function finishLeaf(){
 function beginBrowse(x,y,p=0){
  desk.hover=0;
  p=leader(p);
- return {browse:true,x,y,p:p||desk.selected,hit:p,origin:cursorIndex(),
+ return {browse:true,x,y,p:p||desk.selected,hit:p,origin:desk.index,
   pitch:clamp(innerWidth*.064,31,96),axis:'',time:performance.now(),last:x,speed:0}
 }
 function moveBrowse(a,x,y){
@@ -470,7 +461,7 @@ function endBrowse(d,e,abort){
 async function examineFlyingLeaf(p){
  if(!valid(p)||desk.active||show.goal!=='out'||film)return;
  const saved={key:show.target,clock:frame.clock,travel:frame.travel,moving:show.moving,view:{...framing}};
- desk.select(p);desk.leaf(p).back=false;
+ desk.select(p);
  await scatterInto('fan');
  if(desk.active&&desk.layout==='fan'&&desk.selected===leader(p)&&!desk.close){
   returnShot=saved;inspectPrint(p);
@@ -478,16 +469,11 @@ async function examineFlyingLeaf(p){
  }
 }
 function browseTo(value){
+ if(!desk.active)return;
  const number=leafNumber(value,desk.count,desk.layout==='ring');
- const n=desk.paired?desk.sequence.rows[number-1][0]:number;
- if(n===currentPage())return;
- // Number-based navigation always follows the side the reader sees.
- // A previously flipped proof must not take the reader past that number.
- cancelOpen();
- if(!desk.paired)desk.leaf(n).back=false;
- selectPrint(n)
+ if(number!==desk.index)selectPrint(desk.sequence.rows[number-1][0])
 }
-on('leafNext',()=>browseTo(cursorIndex()+1));on('leafPrev',()=>browseTo(cursorIndex()-1));
+on('leafNext',()=>browseTo(desk.index+1));on('leafPrev',()=>browseTo(desk.index-1));
 $('browseScrub').oninput=()=>browseTo(val('browseScrub'));
 $('shapeAmount').oninput=()=>{
  const v=amount('shapeAmount');
@@ -575,7 +561,7 @@ function renderCue(seconds,sound=false){
  if(sound)for(const [time,key,side] of [[.42,'brush',-.5],[4.9,'seam',-.3],[10.5,'lift',.36],[12.1,'seam',-.53],[14.5,'land',-.6],[15,'sweep',-.65],[15.6,'sweep',.65],[20.7,'sweep',.48],[22.6,'brush',-.7],[23.6,'lift',.6],[24.1,'brush',-.53],[25.3,'lift',.46],[27.5,'sweep',.3],[29.42,'land',0],[30.4,'lift',-.37],[34.3,'sweep',-.47],[35.3,'sweep',.63],[36.7,'land',0],[37.4,'seam',-.7],[38.94,'shut',0]]){
   if(prev<time&&t>=time)audio.play(key,side)
  }
- film.frame=score(t,page);
+ film.frame=score(t,page,reel.sequence);
  $('stage').style.opacity=String(1-film.frame.dark);
  if(t===40)film.paused=true;
  if(!sound||t===40||Math.floor(prev)!==Math.floor(t))filmUI();else range('clock40',t);
@@ -647,8 +633,10 @@ function loadPage(p){
    if(pdf){
     const {ix,pair,right}=sourceLayer(sp,p);
     const {canvas:c}=await pdf.render(ix,pair?3024:2048,{previewOnly:true});
-    if(token!==revision)return;
-    image=fit(c,pair,right);c.width=c.height=1
+    try{
+     if(token!==revision||store.get(p)!==record)return;
+     image=fit(c,pair,right)
+    }finally{c.width=c.height=1}
    }else{
     image=new Image();image.src=pages[p-1];
     try{await image.decode()}catch{image.src=pages[p-1]+'&retry=1';await image.decode()}
@@ -877,7 +865,7 @@ async function go(p,animate=true,fast=false){
 }
 function turn(d,manual=true){
  if(paused)return;
- if(desk.active){browseTo(cursorIndex()+d);return}
+ if(desk.active){browseTo(desk.index+d);return}
  if(show.goal==='closed'){gather();return}
  if(inField()){adjacentForm(d);return}
  if(show.finale)return;
@@ -1550,7 +1538,7 @@ surface.addEventListener('wheel',e=>{
   if(now-wheelStamp>180||delta*wheelDistance<0)wheelDistance=0;
   wheelStamp=now;wheelDistance+=clamp(delta,-104,104);
   const step=Math.trunc(wheelDistance/64);
-  if(step){wheelDistance-=64*step;browseTo(cursorIndex()+step)}
+  if(step){wheelDistance-=64*step;browseTo(desk.index+step)}
   return
  }
  if(!e.ctrlKey&&Math.abs(e.deltaX)>Math.abs(e.deltaY)*1.25){
@@ -1581,7 +1569,9 @@ window.addEventListener('keydown',e=>{if($('movie').open||$('linkSheet').open||r
  }
  const k=e.key.toLowerCase();
  const sheetKey=desk.active&&['f','а','enter',' '].includes(k);
- const sliderShortcut=desk.browsing&&sheetKey&&(e.target===$('browseScrub')||e.target===$('shapeAmount'));
+ const sliderShortcut=desk.browsing&&(
+  e.target===$('browseScrub')&&(sheetKey||['arrowleft','arrowright','pageup','pagedown','home','end'].includes(k))
+  ||e.target===$('shapeAmount')&&sheetKey);
  if((e.key===' '&&e.target?.tagName==='BUTTON'&&!inShow())||(!sliderShortcut&&['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName))||e.target?.isContentEditable||!$('thumbs').hidden||e.ctrlKey||e.metaKey||e.altKey)return;
  if(sheetKey){
   e.preventDefault();

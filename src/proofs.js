@@ -11,12 +11,21 @@ export async function proofSet({pages,total,source,split,fit,current,progress}){
   while(current()&&next<rows.length){
    const row=rows[next++];
    if(source){
-    const {ix,pair}=sourceLayer(split,row[0]);
-    const {canvas}=await source.render(ix,pair?width*2:width,{previewOnly:true});
+    // A reader spread may come from two PDF pages or a single wide one.
+    // Only reuse the raster when the source page itself is shared.
+    let canvas,last=-1;
     try{
-     if(!current())return;
-     for(const p of row)images[p-1]=fit(canvas,pair,sourceLayer(split,p).right,width)
-    }finally{canvas.width=canvas.height=1}
+     for(const p of row){
+      const {ix,pair,right}=sourceLayer(split,p);
+      if(ix!==last){
+       if(canvas)canvas.width=canvas.height=1;
+       ({canvas}=await source.render(ix,pair?width*2:width,{previewOnly:true}));
+       if(!current())return;
+       last=ix
+      }
+      images[p-1]=fit(canvas,pair,right,width)
+     }
+    }finally{if(canvas)canvas.width=canvas.height=1}
    }else{
     for(const p of row){
      if(!current())return;
@@ -26,7 +35,7 @@ export async function proofSet({pages,total,source,split,fit,current,progress}){
      images[p-1]=img
     }
    }
-   if(current())progress(done+=row.length)
+   if(current())progress(++done,rows.length)
   }
  }
  await Promise.all(Array.from({length:source?1:6},worker));
