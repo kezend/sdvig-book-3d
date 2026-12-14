@@ -11,6 +11,7 @@ export const chapters = [
  [117,'Текстовые источники'],[121,'Источники изображений']
 ];
 export function spreadAt(p,count,split=false){
+ if(split?.rows)return split.rows[split.layers[p]?.slot/2]||[];
  const start=split===true?p-((p-1)%2):p-p%2;
  return [start,start+1].filter(n=>n>=1&&n<=count);
 }

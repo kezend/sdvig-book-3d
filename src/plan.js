@@ -74,11 +74,11 @@ export function flatplan({pages,fit,open,changed,close}){
   }
   const frag=document.createDocumentFragment();
   for(const row of rows){
-   const p=row[0],solo=row.length===1;
+   const p=row[0],solo=row.length===1,recto=p===1||!!split?.rows;
    const tile=el('article','fp-tile');
    const main=link({mode:'read',page:p,one:individual},solo?'Читать страницу '+p:'Читать разворот '+row.join('–'),'fp-image');
    const line=el('div','fp-line');
-   if(!individual&&solo&&p===1)main.append(el('span','fp-empty'));
+   if(!individual&&solo&&recto)main.append(el('span','fp-empty'));
    for(const n of row){
     const leaf=el('span','fp-leaf');leaf.id='leaf-'+n;
     const img=el('img','');img.src=pdf?'icon.svg':pages[n-1].replace('pages/','small/');
@@ -87,10 +87,10 @@ export function flatplan({pages,fit,open,changed,close}){
     const direct=link({mode:'read',page:n,one:true},'Только страница '+n,'fp-page');
     direct.textContent=n;line.append(direct);
    }
-   if(!individual&&solo&&p!==1)main.append(el('span','fp-empty'));
+   if(!individual&&solo&&!recto)main.append(el('span','fp-empty'));
    const studio=link({mode:'studio',page:p},'Показать в 3D · '+row.join('–'),'fp-3d');
    studio.textContent='3D';line.insertBefore(studio,line.children[1]||null);
-   if(solo&&!individual&&p===1)line.prepend(studio);
+   if(solo&&!individual&&recto)line.prepend(studio);
    tile.append(main,line);frag.append(tile);
   }
   grid.append(frag);size();scroll.scrollTop=0;focus(current,center);

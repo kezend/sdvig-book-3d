@@ -1,3 +1,4 @@
+import {inspectPdf,sourceLayer,folioAt,leftSlot,adjacent} from './pdf-layout.mjs';
 import {parseHash,hashFor,spreadAt,names,chapters} from './routes.mjs';
 import {paperMotion,paperGesture,pullProgress,commitPull,wheelTurns,dogear} from './gestures.mjs';
 import {flatplan} from './plan.js';
@@ -42,15 +43,11 @@ function data(id){const n=$(id),v=JSON.parse(n.textContent);n.remove();return v}
 const pages=data('prints'),photos=data('photos'),clamp=(x,a,b)=>Math.min(b,Math.max(a,x)),lerp=(a,b,t)=>a+(b-a)*t;
 const mobile=()=>innerWidth<680&&innerHeight>innerWidth;
 let space=null,mode='studio',look=1,source=null,split=false,total=pages.length,page=114,one=mobile(),zoom=1,panX=0,panY=0,yaw=.31,tilt=.54,dirty=true,paused=false,autoplay=false,elapsed=0,playing=null,activeCorner='RB',flight=true;
-let revision=0,request=0,busy=false,flash,helpTimer,customName='',tempDoc=null,format='single',openRequest=0;
+let revision=0,request=0,busy=false,flash,helpTimer,customName='',tempDoc=null,tempLayout=null,format='single',openRequest=0;
 const dogears=new Map(),store=new Map(),foldOf=p=>dogears.get(p)||{amount:0,upper:false};
 const physical=()=>mode==='studio'||mode==='orbit'||mode==='spine',single=()=>mode==='read'&&one;
-// Pure spreads start at 1, a separate title is followed by 2 / 3.
-const sourceLayer=(sp,p)=>sp==='mixed'?
- {ix:Math.floor(p/2),pair:p>1,right:p%2===1&&p>1}:
- {ix:sp?Math.floor((p-1)/2):p-1,pair:!!sp,right:p%2===0};
-const first=p=>split===true?p-(p-1)%2:p-p%2,valid=p=>p>=1&&p<=total;
-const ids=p=>single()?[p]:[first(p),first(p)+1];
+const first=p=>leftSlot(split,p),folio=slot=>folioAt(split,slot),valid=p=>p>=1&&p<=total;
+const ids=p=>single()?[p]:[folio(first(p)),folio(first(p)+1)];
 const views={case:{yaw:-1.115,tilt:1.022,seam:0,top:0},seam:{yaw:-1.016,tilt:1.286,seam:1,top:0},macro:{yaw:-1.09,tilt:1.27,seam:1,top:0,zoom:3.72},top:{yaw:-.016,tilt:.018,seam:0,top:1}};
 let topDown=false,rotateMode=false;
 let angleKey='spread',spinStart=null;
@@ -107,7 +104,7 @@ function closeup(name,animate=true){
  }
  dirty=true
 }
-const next=dir=>single()?page+dir:dir>0?first(page)+2:first(page)<=1?0:Math.max(1,first(page)-2);
+const next=dir=>single()?page+dir:adjacent(split,page,dir);
 const val=id=>Number($(id).value),amount=id=>val(id)/100;
 function notify(text,time=3100){clearTimeout(flash);$('notice').textContent=text;$('notice').hidden=false;flash=setTimeout(()=>$('notice').hidden=true,time)}
 function helptext(txt){clearTimeout(helpTimer);$('caption').textContent=txt;helpTimer=setTimeout(()=>$('caption').textContent='',6200)}
@@ -148,13 +145,13 @@ function loadPage(p){
 }
 function release(p){const r=store.get(p);r?.map?.dispose();store.delete(p)}
 function evict(){
- const a=first(page);
+ const a=split?.rows?page:first(page);
  for(const p of store.keys())if(p!==1&&(p<a-3||p>a+4))release(p)
 }
 let cacheTask=0;
 async function warm(){
  const a=first(page),task=++cacheTask;
- for(const p of [a+2,a+3,a-1,a-2]){
+ for(const p of [a+2,a+3,a-1,a-2].map(folio)){
   if(task!==cacheTask||busy||playing)return;
   try{await loadPage(p);if(task===cacheTask&&!playing&&physical())sync()}catch{}
  }
@@ -164,10 +161,11 @@ function sync(){
  if(!space)return;
  const a=first(page),t=playing;
  const l=t?t.left:a,r=t?t.right:a+1;
- const fl=foldOf(l),fr=foldOf(r),ft=foldOf(t?.from);
- const fraction=p=>clamp((first(p)-(split===true?1:0))/(2*Math.ceil(total/2)),0,1);
+ const ink=slot=>map(folio(slot));
+ const fl=foldOf(folio(l)),fr=foldOf(folio(r)),ft=foldOf(folio(t?.from));
+ const fraction=p=>clamp((first(p)-(split===true?1:0))/(split?.slots?.length||2*Math.ceil(total/2)),0,1);
  space.update({cover:map(1),binding:mode==='spine'||caseInAir(),
-  left:map(l),right:map(r),front:map(t?.front),back:map(t?.back),leftUnder:map(l-2),rightUnder:map(r+2),leftBack:map(l-1),rightBack:map(r+1),
+  left:ink(l),right:ink(r),front:ink(t?.front),back:ink(t?.back),leftUnder:ink(l-2),rightUnder:ink(r+2),leftBack:ink(l-1),rightBack:ink(r+1),
   direction:t?.dir,turn:t?t.pos:null,turnFold:ft.amount,turnUpper:ft.upper,
   foldL:fl.amount,foldR:fr.amount,upperL:fl.upper,upperR:fr.upper,
   grip:t?.grip,translucency:amount('translucency'),open:amount('open'),curve:amount('curve'),flexLeaf:amount('flexLeaf'),
@@ -226,7 +224,7 @@ function transform(){
   if(!toc.hidden){toc.style.width=w.style.width;toc.style.height=w.style.height;toc.style.transform='translate(-50%,-50%) '+w.style.transform}
  }else $('shot').style.transform='translate('+panX+'px,'+panY+'px) scale('+zoom+')'
 }
-function cornerPage(){return first(page)+(activeCorner[0]==='R'?1:0)}
+function cornerPage(){return folio(first(page)+(activeCorner[0]==='R'?1:0))}
 function reflectCorner(){
  const p=cornerPage(),f=foldOf(p);range('fold',f.upper===(activeCorner[1]==='T')?Math.round(f.amount*100):0);
  $('fold').disabled=!valid(p);select('[data-corner]','corner',activeCorner)
@@ -241,7 +239,7 @@ function controls(){
  $('original').hidden=!source;$('contents').hidden=!!source;
  $('zoom').textContent=Math.round(100*zoom)+'%';
  select('[data-view]','view',one?'one':'pair');
- if(!valid(cornerPage()))activeCorner=valid(first(page))?'LB':'RB';
+ if(!valid(cornerPage()))activeCorner=valid(folio(first(page)))?'LB':'RB';
  reflectCorner()
 }
 function present(){
@@ -330,8 +328,8 @@ async function go(p,animate=true){
  const old=first(page),to=first(p),dir=to>old?1:-1,token=++request;
  busy=true;cacheTask++;
  try{
-  const need=new Set([to,to+1,...ids(page)]);
-  for(const n of [to,to+1])if(foldOf(n).amount)for(const d of [1,2])need.add(n+(n===to?-d:d));
+  const need=new Set([folio(to),folio(to+1),...ids(page)]);
+  for(const n of [to,to+1])if(foldOf(folio(n)).amount)for(const d of [1,2])need.add(folio(n+(n===to?-d:d)));
   for(const n of need){await loadPage(n);if(token!==request)return}
   if(animate&&physical()&&Math.abs(to-old)===2&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
    playing=makeTurn(p);
@@ -425,7 +423,7 @@ function closePanel(id){
  panel.hidden=true;
  if(panels[id])$(panels[id]).classList.remove('on');
  if(id==='handpanel'){connecting=false;hands.stop();setPause(false);camUI(false)}
- if(id==='import'&&tempDoc){tempDoc.close().catch(()=>{});tempDoc=null}
+ if(id==='import'&&tempDoc){tempDoc.close().catch(()=>{});tempDoc=null;tempLayout=null}
 }
 function panel(id,show=$(id).hidden){
  Object.keys(panels).forEach(key=>{if(key!==id&&key!=='handpanel')closePanel(key)});
@@ -436,7 +434,7 @@ function panel(id,show=$(id).hidden){
 all('.close').forEach(b=>b.onclick=()=>closePanel(b.closest('section').id));
 on('gesture',()=>panel('handpanel'));on('gear',()=>panel('tweak'));on('info',()=>panel('help'));
 all('[data-closeup]').forEach(b=>b.onclick=()=>{closeup(b.dataset.closeup);recordRoute()});
-all('[data-detail]').forEach(b=>b.querySelector('i').style.backgroundImage='url(art/mini-'+b.dataset.light+'.webp)');
+all('[data-detail]').forEach(b=>b.querySelector('i').style.backgroundImage='url('+photos[b.dataset.light].replace('still-','mini-').replace('.jpg','.webp')+')');
 on('openbook',openFromCover);
 all('[data-flight]').forEach(b=>b.onclick=()=>{
  if(busy||playing)return;
@@ -473,7 +471,7 @@ for(const id of ['open','curve','flexLeaf','translucency','exposure','fold','int
   else sync()
  }
 }
-on('unfold',()=>{dogears.delete(first(page));dogears.delete(first(page)+1);reflectCorner();sync()});
+on('unfold',()=>{dogears.delete(folio(first(page)));dogears.delete(folio(first(page)+1));reflectCorner();sync()});
 on('reset',()=>{range('open',0);range('curve',19);range('flexLeaf',72);range('translucency',38);range('exposure',100);rememberPaper();shade(look);sync()});
 on('zoom',()=>{resetCamera()});on('plus',()=>zoomTo(zoom*1.24));on('minus',()=>zoomTo(zoom/1.24));
 on('prev',()=>turn(-1));on('next',()=>turn(1));on('play',()=>{if(paused)hands.resume();auto(!autoplay);if(autoplay&&!valid(next(1)))go(1,false)});
@@ -626,22 +624,25 @@ async function importFile(f){
   notify('Читаю PDF…',30000);
   if(!window.PDFEngine)await injectScript('viewer/pdf_engine.js');
   doc=await window.PDFEngine.open(new Uint8Array(await f.arrayBuffer()));
-  const size=await doc.size(0), second=doc.count>1&&size.width<size.height?await doc.size(1):null;
-  if(n!==openRequest){await doc.close();return}
+  const detected=await inspectPdf(doc,()=>n===openRequest);
+  if(!detected||n!==openRequest){await doc.close();return}
   $('notice').hidden=true;
-  format=second&&second.width>1.15*second.height?'mixed':size.width>size.height*1.15?'spread':'single';
+  if(tempDoc)tempDoc.close().catch(()=>{});
+  tempLayout=detected;format=detected.format;
+  $('asSheets').hidden=format!=='rows';$('pdfmode').classList.toggle('mixedRows',format==='rows');
+  $('sheetHint').hidden=format!=='rows';$('titleHint').hidden=format==='rows';
   select('[data-format]','format',format);customName=f.name;
-  $('filedesc').textContent=f.name+' · '+doc.count+' стр.';
+  $('filedesc').textContent=f.name+' · '+doc.count+' л. PDF';
   tempDoc=doc;panel('import',true)
  }catch(e){console.error(e);if(doc)doc.close().catch(()=>{});notify('Не удалось прочитать файл. Проверь, что PDF открывается без пароля.')}
 }
 async function replaceSource(doc,sp){
  const prior={source,split,total,page,store:new Map(store),mode},rev=++revision;
  request++;cacheTask++;busy=true;playing=null;auto(false);
- source=doc;split=sp;total=doc?(sp==='mixed'?doc.count*2-1:doc.count*(sp?2:1)):pages.length;page=doc?1:114;
+ source=doc;split=sp;total=doc?(sp?.total??(sp==='mixed'?doc.count*2-1:doc.count*(sp?2:1))):pages.length;page=doc?1:114;
  store.clear();$('loading').hidden=false;
  try{
-  for(const p of new Set([1,first(page),first(page)+1]))await loadPage(p);
+  for(const p of new Set([1,folio(first(page)),folio(first(page)+1)]))await loadPage(p);
   if(rev!==revision)return;
   prior.store.forEach(v=>v.map?.dispose());prior.source?.close().catch(()=>{});
   dogears.clear();busy=false;
@@ -659,7 +660,10 @@ async function replaceSource(doc,sp){
 on('pdf',()=>$('file').click());on('sourcebtn',()=>$('file').click());
 on('original',()=>{closePanel('tweak');replaceSource(null,false)});
 $('file').onchange=e=>{importFile(e.target.files[0]);e.target.value=''};
-on('applyPDF',()=>{if(tempDoc){const doc=tempDoc;tempDoc=null;closePanel('import');replaceSource(doc,format==='mixed'?'mixed':format==='spread')}});
+on('applyPDF',()=>{if(tempDoc){
+ const doc=tempDoc,layout=format==='rows'?tempLayout:format==='mixed'?'mixed':format==='spread';
+ tempDoc=null;tempLayout=null;closePanel('import');replaceSource(doc,layout)
+}});
 window.addEventListener('dragover',e=>e.preventDefault());
 window.addEventListener('drop',e=>{e.preventDefault();if(!busy)importFile(e.dataTransfer.files[0])});
 // No camera or MediaPipe request before the opt-in here.
