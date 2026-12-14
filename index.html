@@ -245,7 +245,7 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <div class="sep"></div><button id="curtain" title="Собрать, закрыть книгу и погасить свет · C">Финал</button>
 </div>
 <div class="pill" id="deskbar" hidden>
-<input id="browseScrub" type="range" min="1" max="125" step="1" aria-label="Выбрать лист" hidden>
+<input id="browseScrub" type="range" min="1" max="63" step="1" aria-label="Выбрать разворот" hidden>
 <button id="leafPrev" class="ico" data-i="left" title="Предыдущий лист"></button>
 <button id="examine" title="Приблизить выбранный лист"></button>
 <button id="leafNext" class="ico" data-i="right" title="Следующий лист"></button>
@@ -303,6 +303,8 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <p>Во флэтплане нажми на миниатюру, чтобы читать разворот, или на номер под ней, чтобы открыть одну страницу. Кнопка с цепочкой копирует ссылку на текущий вид.</p><p>«Полёт» плавно обходит книгу по кругу. В «Кадрах» собраны оба разворота, момент перелистывания, обложка и шов. Стрелки переключают кадры. В «Переплёте» выбери «Шов» для крупного плана.</p>
 <p>Быстро проведи вверх или вниз по внешнему обрезу, чтобы пролистать несколько разворотов. На 3D-столе тяни за лист, чтобы переместить его. Клик приближает, F переворачивает. Включи «На просвет» и наложи два листа друг на друга.</p>
 <p>«Показ 40 с» в «Полёте» запускается без камеры. Пробел ставит показ на паузу, стрелки переключают сцены, Esc возвращает книгу. Звук включается отдельно.</p>
+<p>В «Волне» тяни страницу вдоль волны, в «Тоннеле» — вверх или вниз. За фон можно вращать всю сцену. Нажми на лист, чтобы рассмотреть его. Esc вернёт тебя к тому же месту.</p>
+<p>В «Веере» и «Орбите» выбирай разворот движением вбок, колёсиком или стрелками. Потяни вверх, чтобы увеличить его, и вниз, чтобы отложить. F сгибает и расправляет разворот, Enter открывает его в книге. «Орбиту» можно крутить по кругу.</p>
 <button class="solid white" id="sourcebtn">Выбрать PDF</button>
 </section>
 <section id="import" class="panel glass" hidden>
@@ -347,6 +349,6 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <script id="photos" type="application/json">["art/still-0.jpg?v=d99af5a00d10", "art/still-1.jpg?v=d99af5a00d10", "art/still-2.jpg?v=d99af5a00d10", "art/still-3.jpg?v=d99af5a00d10", "art/still-4.jpg?v=d99af5a00d10", "art/still-5.jpg?v=d99af5a00d10", "art/still-6.jpg?v=d99af5a00d10"]</script>
 
 <script defer src="viewer/hands.js?v=8.0"></script>
-<script defer src="viewer/space.js?v=10.0"></script>
+<script defer src="viewer/space.js?v=10.2"></script>
 
 </body></html>

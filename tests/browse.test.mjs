@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {planRows,parseHash,hashFor} from '../src/routes.mjs';
-import {backOf,leafNumber,lightTable,ringDelta} from '../src/direction.mjs';
+import {backOf,leafNumber,lightTable,ringDelta,spreadSequence} from '../src/direction.mjs';
+import {pdfLayout} from '../src/pdf-layout.mjs';
 import {browsePose} from '../src/browse.mjs';
 import {scatter} from '../src/scatter.js';
 
@@ -17,6 +18,53 @@ function setup(){
  };
  return {field,render,sheets:field.group.children.slice(0,125)}
 }
+
+test('selecting either half targets a single step, including an inserted solo in a mixed PDF',()=>{
+ const s=spreadSequence(rows),d=lightTable(true);
+ d.enter('fan',105,125,s);
+ assert.equal(d.selected,104);
+ assert.equal(d.index,53);
+ assert.equal(d.count,63);
+ assert.equal(s.pages[105].label,'104–105');
+ assert.deepEqual(s.rows[d.index],[106,107]);
+ assert.equal(s.pages[1].side,0);
+ const pdf=pdfLayout([false,true,false,true,true,false]);
+ const mixed=spreadSequence(planRows(pdf.total,false,pdf));
+ d.enter('ring',6,pdf.total,mixed);
+ assert.equal(d.index,4);
+ assert.equal(d.selected,5);
+ assert.equal(mixed.pages[5].label,'5–6');
+ d.select(4);
+ assert.equal(d.index,3);
+ assert.equal(mixed.pages[4].side,0)
+});
+
+test('both pages share a hinge, focus and fold at every spread and both ends of the orbit',()=>{
+ const {field,render,sheets}=setup(),d=lightTable(true),sequence=spreadSequence(rows);
+ const edge=(sheet,x,y)=>{
+  const k=sheet.material.uniforms.curl.value;
+  return new T.Vector3(Math.sin(x*k)/k,y,(1-Math.cos(k))/k).applyMatrix4(sheet.matrixWorld)
+ };
+ for(const key of keys){
+  d.enter(key,1,125,sequence);
+  for(const [l,r] of rows.slice(1)){
+   d.select(r);
+   for(const zoom of [false,true]){
+    d.close=zoom?l:0;d.flip();d.step(0);
+    render(d,l%4?390/844:16/9);
+    const left=sheets[l-1],right=sheets[r-1];
+    assert.equal(d.selected,l);assert.equal(left.scale.x,right.scale.x);
+    assert.equal(left.material.uniforms.ink.value.image.n,l);
+    assert.equal(right.material.uniforms.ink.value.image.n,r);
+    for(const y of [-1.4,0,1.4]){
+     assert.ok(edge(left,1,y).distanceTo(edge(right,-1,y))<.002*left.scale.x)
+    }
+    assert.ok(left.position.x<0&&right.position.x>0)
+   }
+  }
+ }
+ field.dispose()
+});
 
 test('the fan stops at either end and the orbit loops both ways',()=>{
  for(const size of [1,2,3,16,125,198]){

@@ -524,27 +524,32 @@ export function makeBook(model,compact=false) {
   // The chosen proof becomes the actual top sheet of the book. Work
   // from its saved, fully shaped surface on every frame, including when
   // scrubbing backwards. Neither the crease nor the print UVs are reset.
-  let landing=null;
-  const saved=new Float32Array(3*K),point=new T.Vector3(),local=new T.Matrix4();
-  function releaseLanding(){
-    if(!landing)return;
-    const {page,under,visible}=landing;
-    page.geo.attributes.position.array.set(saved);
-    changed(page.geo,N+1,M+1,page.s);
-    page.thicken();under.face.visible=visible;
-    landing=null
-  }
-  function land(proof){
-    if(!proof||proof.progress<=.078||proof.progress>=.53){
-      releaseLanding();return
+  const landing=new Map(),savedSlots=[new Float32Array(3*K),new Float32Array(3*K)];
+  const point=new T.Vector3(),local=new T.Matrix4();
+  function releaseLanding(only){
+    for(const [side,{page,under,visible,saved}] of landing){
+      if(only&&only!==side)continue;
+      page.geo.attributes.position.array.set(saved);
+      changed(page.geo,N+1,M+1,page.s);
+      page.thicken();under.face.visible=visible;
+      landing.delete(side)
     }
+  }
+  function land(value){
+    if(!value){releaseLanding();return}
+    const proofs=Array.isArray(value)?value:[value];
+    for(const side of landing.keys())if(!proofs.some(p=>p.side===side))releaseLanding(side);
+    for(const proof of proofs)landSide(proof)
+  }
+  function landSide(proof){
+    if(proof.progress<=.078||proof.progress>=.53){releaseLanding(proof.side);return}
     const {side,reversed,matrix,twist,curl,progress}=proof;
     const page=side<0?left:right,under=side<0?underL:underR;
     const p=page.geo.attributes.position.array,uv=page.geo.attributes.uv.array;
-    if(landing?.page!==page){
-      releaseLanding();
+    const saved=savedSlots[side<0?0:1];
+    if(!landing.has(side)){
       saved.set(p);
-      landing={page,under,visible:under.face.visible};
+      landing.set(side,{page,under,visible:under.face.visible,saved});
       if(!under.face.visible){
         bindMap(under.face,under.source);
         shape(under,0,0,false,false,-.0035)

@@ -54,7 +54,7 @@ const fragmentShader=`
  uniform sampler2D ink,verso,fibres;
  uniform float onTable,glass,hasBack,picked,focal,defocus;
  uniform vec3 lightDir, tint;
- uniform float gain, shade, mist, opacity;
+ uniform float gain, shade, mist, opacity, joinSide;
  varying vec2 paperUV;
  varying vec3 paperNormal;
  varying float depth,face,contactShade;
@@ -82,6 +82,8 @@ const fragmentShader=`
    vec3 colour=(diffuse*contactShade+(.021*glint+.052*rim)*tint+cut*.13)*shade;
    float body=.67+.35*abs(dot(n,lightDir));
    colour=mix(colour,printRGB*(body+.19*glass)+glint*(.024+.05*inkLevel)+rim*.035,onTable);
+   float gutter=joinSide<0.?1.-paperUV.x:paperUV.x;
+   colour*=1.-abs(joinSide)*(.28*exp(-gutter*62.)+.06*exp(-gutter*18.));
    float line=1.-smoothstep(.75,1.8,min(edge.x,edge.y));
    colour=mix(colour,vec3(.96,.034,.012),line*picked);
    colour*=mix(1.,.092+.18*glass,defocus);
@@ -189,7 +191,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
   const mat=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:{
    beforeLeaf:{value:new T.Matrix4()},afterLeaf:{value:new T.Matrix4()},bendPair:{value:new T.Vector4()},proximity:{value:new T.Vector2()},
    ...uniforms,onTable,glass,verso:{value:verso||ink},hasBack:{value:+!!verso},fibres:{value:fibres},picked:{value:0},
-   ink:{value:ink},curl:{value:0},twist:{value:0},shade:{value:1},focal:{value:0},defocus:{value:0},opacity:{value:1},lightDir,tint,gain,mist
+   ink:{value:ink},curl:{value:0},twist:{value:0},shade:{value:1},focal:{value:0},defocus:{value:0},opacity:{value:1},joinSide:{value:0},lightDir,tint,gain,mist
   }});
   const sheet=new T.Mesh(geo,mat);
   sheet.name='Лист '+n;sheet.userData.page=n;
@@ -204,6 +206,14 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
  const inverse=sheets.map(()=>new T.Matrix4());
  const edgeTint=new T.Color();
  const pose={},browseRotation=new T.Quaternion(),browsePosition=new V();
+ const joint=new V(),axisY=new V(0,1,0),hingeRotation=new T.Quaternion();
+ // Keep the inner edge on the hinge after the vertex shader curves the paper.
+ function join(center,rotation,side,angle,scale,curl){
+  rotation.multiply(hingeRotation.setFromAxisAngle(axisY,-side*angle));
+  const width=abs(curl)<.0001?1:sin(curl)/curl;
+  const depth=abs(curl)<.0001?0:(1-cos(curl))/curl;
+  center.add(joint.set(side*(width+.0006),0,-depth).applyQuaternion(rotation).multiplyScalar(scale))
+ }
  let grid,ratio,coverage,order;
  const rollTurns=new Float32Array(count).fill(NaN);
  const levels=new Float32Array(count);
@@ -271,8 +281,11 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
   for(let i=0;i<count;i++){
    const sheet=sheets[i],u=i/max(1,count-1),idx=i+1;
    const cell=grid[i],m=sheet.material.uniforms;
-   const state=desk?.marks.get(idx),selected=desk?.selected===idx;
-   const close=ease(state?.focus||0),height=state?.lift||0;
+   const pair=browsing>0?desk.sequence?.pages[idx]:null;
+   const leader=pair?.first||idx,paired=!!pair&&desk.paired;
+   const state=desk?.marks.get(idx),selected=desk?.selected===leader;
+   const close=ease(desk?.marks.get(leader)?.focus||0),height=state?.lift||0;
+   m.joinSide.value=0;
    const offsetX=cell.x+(state?.x||0)*cell.scale,offsetY=cell.y+(state?.y||0)*cell.scale;
    const breeze=hover&&!desk.close?Math.exp(-((hover.x+(held?.x||0)*cell.scale-offsetX)**2+
      (hover.y+(held?.y||0)*cell.scale-offsetY)**2)/(cell.scale**2*9)):0;
@@ -281,17 +294,19 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
    m.verso.value=((selected||close)&&back&&frame.hd?.(back))||prints[back-1]||prints[i];
    m.focal.value=onTable.value*close;
    m.defocus.value=d*pull*raised*(1-close)*ease((expanded-.58)/.42);
-   m.picked.value=selected&&frame.t==null?onTable.value*(1-close)*ease((expanded-.7)/.3):0;
+   m.picked.value=frame.pointed===idx?1:selected&&frame.t==null?onTable.value*(1-close)*ease((expanded-.7)/.3):0;
    m.opacity.value=1;sheet.material.polygonOffset=false;
    m.proximity.value.set(0,0);
    sheet.material.transparent=glass.value>.001;sheet.material.depthWrite=!sheet.material.transparent;
-   const distance=abs(idx-page)/count;
-   const gathering=frame.anchor&&frame.anchor!==idx;
+   const anchor=frame.anchor===(paired?leader:idx);
+   const distance=abs((paired?leader:idx)-page)/count;
+   const gathering=frame.anchor&&!anchor;
    const delay=gathering?.32+.27*distance:.035+.257*distance;
    const lift=ease((expanded-delay)/(gathering?.635-.25*distance:.68));
    sheet.visible=lift>.0002;
-   const facePage=state?.back&&back?back:idx;
-   const side=frame.anchor===idx?(facePage===page?-1:1):(idx<=page?-1:1);
+   const reversed=!!(!paired&&state?.back&&back);
+   const facePage=reversed?back:idx;
+   const side=anchor?(pair?.side||(facePage===page?-1:1)):(idx<=page?-1:1);
    const swish=sin(PI*lift);
    const phi=u*PI*2.35-t*.66-.91;
    const depth=cos(phi);
@@ -350,6 +365,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
    m.curl.value=(.13*archive+.33*tunnel+.21*wave+.082*sin(i*.17+1.45*t))*lift+swish*side*.56*flex;
    m.twist.value=(.057+.035*wave)*sin(t*1.18+i*.122)*lift+swish*.13*flutter*flex;
    m.shade.value=mix(.59,1,lift)*(.97-.21*wave*(1-depth)-.035*cos(i*.84));
+   if(frame.pointed===idx)m.shade.value+=.22;
    const tableMix=d*lift;
    let flip=0;
    const contact=(frame.anchor?ease((expanded-.94)/.06):ease((tableMix-.84)/.16))*(1-browsing);
@@ -401,29 +417,45 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
     }
    }
    if(browsing>0&&tableMix>0){
-    const b=browsePose(pose,desk,idx,count,aspect,fill);
+    const b=browsePose(pose,desk,pair?.number||idx,pair?desk.sequence.rows.length:count,aspect,fill,pair);
     const influence=browsing*(gathering?ease((lift-.33)/.67):tableMix);
-    const flipHeight=Math.sin(ease(state?.turn||0)*PI);
+    const flipHeight=pair?0:Math.sin(ease(state?.turn||0)*PI);
+    if(pair)flip*=1-influence;
     browsePosition.set(b.x*(1-close),b.y*(1-close),mix(b.z+flipHeight*3.25,11.4,close));
-    sheet.position.lerp(browsePosition,influence);
-    const focusScale=min(15.96*fill*.918/2.8,15.96*aspect*.84/2)*(1-11.4/36);
-    sheet.scale.setScalar(mix(sheet.scale.x,mix(b.scale,focusScale,close),influence));
+    const focusScale=min(15.96*fill*.918/2.8,15.96*aspect*.88/(pair?.side?4:2))*(1-11.4/36);
+    const scale=mix(b.scale,focusScale,close);
+    const curl=mix(pair?.side?.048:b.curl+.16*flipHeight,.011,close);
     browseRotation.setFromEuler(euler.set(b.rx*(1-close),b.ry*(1-close),b.rz*(1-close)));
+    if(pair?.side){
+     join(browsePosition,browseRotation,pair.side,.06+.48*desk.crease*b.focus,scale,curl);
+     m.joinSide.value=pair.side*influence
+    }
+    sheet.position.lerp(browsePosition,influence);
+    sheet.scale.setScalar(mix(sheet.scale.x,scale,influence));
     sheet.quaternion.slerp(browseRotation,influence);
     if(browsing>.5)sheet.renderOrder=close>.05?1000000:2;
-    m.curl.value=mix(m.curl.value,mix(b.curl+.16*flipHeight,.011,close),influence);
-    m.twist.value=mix(m.twist.value,.03*sin(idx*.48)*(1-close),influence);
+    m.curl.value=mix(m.curl.value,curl,influence);
+    m.twist.value=mix(m.twist.value,pair?.side?0:.03*sin(idx*.48)*(1-close),influence);
     m.shade.value=mix(m.shade.value,mix(b.shade,1,close),influence)
    }
-   if(frame.anchor===idx){
+   if(anchor){
     // Let the chosen folio travel down the centre of the frame while
     // the surrounding folios return to the two sides of the binding.
     const move=ease((1-expanded)/.29),landing=ease((expanded-.145)/.47);
     const hinge=frame.hinge||0;
-    const face=state?.back&&back?PI:0;
-    sheet.position.lerp(placed.set(side*(1-.59*landing),0,.14+hinge+4.9*landing),move);
-    sheet.scale.setScalar(mix(sheet.scale.x,.984+landing*(min(1.86,aspect*3.1)-.984),move));
-    tmp.setFromEuler(euler.set(-.12*landing,-side*(hinge+.13*landing),0));
+    const face=reversed?PI:0;
+    const size=mix(.984,pair?.side?min(1.38,aspect*2.15):min(1.86,aspect*3.1),landing);
+    placed.set(0,0,.14+hinge+4.9*landing);
+    if(paired&&pair.side){
+     tmp.setFromEuler(euler.set(-.12*landing,0,0));
+     join(placed,tmp,side,hinge+.13*landing,size,.086*landing);
+     m.joinSide.value=side
+    }else{
+     placed.x=side*(1-.59*landing);
+     tmp.setFromEuler(euler.set(-.12*landing,-side*(hinge+.13*landing),0))
+    }
+    sheet.position.lerp(placed,move);
+    sheet.scale.setScalar(mix(sheet.scale.x,size,move));
     sheet.quaternion.slerp(tmp,move);
     flip=mix(flip,face,move);
     sheet.renderOrder=1000001;
@@ -431,12 +463,13 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
     m.twist.value*=1-move;
     m.shade.value=mix(m.shade.value,1,move);
     sheet.visible=expanded>.136;
-    if(back&&state?.back&&back!==idx)m.verso.value=frame.hd?.(back)||prints[back-1]
+    if(reversed&&back!==idx)m.verso.value=frame.hd?.(back)||prints[back-1]
    }
    if(flip)sheet.rotateY(flip);
-   if(frame.anchor===idx&&expanded<.53&&expanded>.078){
+   if(anchor&&expanded<.53&&expanded>.078){
     sheet.updateWorldMatrix(true,false);
-    proof={sheet,side,reversed:!!(state?.back&&back),progress:expanded,matrix:sheet.matrixWorld,curl:m.curl.value,twist:m.twist.value}
+    const incoming={sheet,side,reversed,progress:expanded,matrix:sheet.matrixWorld,curl:m.curl.value,twist:m.twist.value};
+    proof=proof?[proof,incoming]:incoming
    }
    // Thread the bottom edge of each leaf. In the archive the thread
    // reverses direction on alternate rows and lies in the negative space.

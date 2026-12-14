@@ -6,6 +6,14 @@ export const isBrowse=key=>key==='fan'||key==='ring';
 export const isDesk=key=>deskViews.includes(key);
 export const leafNumber=(value,count,loop=false)=>loop?((Math.round(value)-1)%count+count)%count+1:Math.max(1,Math.min(count,Math.round(value)));
 export const ringDelta=(value,count)=>value-count*Math.round(value/count);
+export function spreadSequence(rows){
+ const pages=[];
+ rows.forEach((row,i)=>{
+  const first=row[0],last=row.at(-1),label=row.join('–');
+  row.forEach((p,j)=>pages[p]={first,last,label,number:i+1,side:row.length===1?0:j===0?-1:1})
+ });
+ return {rows,pages}
+}
 export const specialView=key=>isDesk(key)||key==='show';
 // In a close-up the lens first needs to clear the cover's sweep. At the
 // other end, wait for the physical cover before moving in to the thread.
@@ -43,19 +51,24 @@ export function lightTable(reduced=false){
   return marks.get(p)
  }
  const rest={level:0,glass:0,selected:0,hover:0,held:0,close:0,active:false,lit:false,
-  layout:'table',count:0,fan:0,ring:0,fanAt:0,ringAt:0,spread:.68,pitch:.6,aperture:.68,incline:.6,scrubbing:0,preview:null};
+  layout:'table',count:0,fan:0,ring:0,fanAt:0,ringAt:0,spread:.68,pitch:.6,aperture:.68,incline:.6,scrubbing:0,preview:null,
+  sequence:null,folded:false,crease:0};
  const api={...rest,marks,leaf,
   get browsing(){return api.active&&isBrowse(api.layout)},
-  enter(key,p,count=0){
-   api.count=count;
+  get paired(){return api.browsing&&!!api.sequence},
+  get index(){return api.paired?api.sequence.pages[api.selected]?.number||1:api.selected},
+  enter(key,p,count=0,sequence=null){
    api.layout=isBrowse(key)?key:'table';
    api.active=true;api.lit=key==='glass';
-   if(!api.selected)api.select(p);
-   if(!api.fan)api.fanAt=api.selected;
-   if(!api.ring)api.ringAt=api.selected
+   if(sequence)api.sequence=sequence;
+   api.count=api.paired?api.sequence.rows.length:count;
+   if(api.paired||!api.selected)api.select(p);
+   if(!api.fan)api.fanAt=api.index;
+   if(!api.ring)api.ringAt=api.index
   },
   select(p){
    if(!p)return;
+   if(api.paired)p=api.sequence.pages[p].first;
    api.selected=p;
    const index=stack.indexOf(p);
    if(index!==stack.length-1||index<0){
@@ -67,6 +80,7 @@ export function lightTable(reduced=false){
   },
   flip(){
    if(!api.selected)return;
+   if(api.paired){api.folded=!api.folded;return}
    const a=leaf(api.selected);a.back=!a.back
   },
   clear(){
@@ -88,12 +102,14 @@ export function lightTable(reduced=false){
    follow(api,'fan',+(api.active&&api.layout==='fan'),153);
    follow(api,'ring',+(api.active&&api.layout==='ring'),153);
    if(api.fan||api.ring){
-    const target=api.scrubbing||api.selected;
+    const target=api.scrubbing||api.sequence?.pages[api.selected]?.number||api.selected;
+    const count=api.sequence?.rows.length||api.count;
     follow(api,'fanAt',target,api.scrubbing?36:116);
-    const offset=api.count?ringDelta(target-api.ringAt,api.count):target-api.ringAt;
+    const offset=count?ringDelta(target-api.ringAt,count):target-api.ringAt;
     follow(api,'ringAt',api.ringAt+offset,api.scrubbing?36:122);
     follow(api,'spread',api.aperture,90);
-    follow(api,'pitch',api.incline,90)
+    follow(api,'pitch',api.incline,90);
+    follow(api,'crease',+api.folded,142)
    }
    if(api.hover)leaf(api.hover);
    // Finish lowering a previous proof before another crosses the centre.

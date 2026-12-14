@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import * as T from 'three';
 import {timeline,ease,releaseLens,shortArc,spreadFrame} from '../src/performance.mjs';
-import {score,backOf,lightTable,bindingCamera} from '../src/direction.mjs';
+import {score,backOf,lightTable,bindingCamera,spreadSequence} from '../src/direction.mjs';
 import {makeBook,makeBinding} from '../src/book.js';
 import {planRows} from '../src/routes.mjs';
 import {scatter} from '../src/scatter.js';
@@ -177,6 +177,23 @@ test('front and verso align with the physical sheet before contact, including re
   place(.25);b.shut(.6);b.shut(0);
   assert.deepEqual(position.array,original)
  }
+ field.dispose()
+});
+
+test('both halves land together and release their own saved geometry',()=>{
+ const b=makeBook(model,true),{render,field}=setup(),d=lightTable(true);
+ b.update({fraction:104/125,open:.8,curve:.55,foldL:.82,foldR:.45});
+ const faces=['Левая страница','Правая страница'].map(name=>b.group.getObjectByName(name).geometry.attributes.position.array);
+ const original=faces.map(a=>a.slice());
+ d.enter('fan',105,125,spreadSequence(planRows(125)));d.flip();d.step(1);
+ const proof=render({expanded:.38,weights:[1,0,0],page:104,rx:0,ry:0,clock:0,desk:d,anchor:d.selected});
+ assert.deepEqual(proof.map(p=>[p.sheet.userData.page,p.side,p.reversed]),[[104,-1,false],[105,1,false]]);
+ b.land(proof);
+ for(let i=0;i<2;i++)assert.notDeepEqual(faces[i],original[i]);
+ b.land(proof[1]);
+ assert.deepEqual(faces[0],original[0]);assert.notDeepEqual(faces[1],original[1]);
+ b.land(null);
+ assert.deepEqual(faces,original);
  field.dispose()
 });
 

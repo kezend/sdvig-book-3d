@@ -370,10 +370,10 @@ export function studio(el,model,invalidate=()=>{}){
    book.land(drawBlock?landing:null);
    if(wasLanding)renderer.shadowMap.needsUpdate=true;
    wasLanding=!!landing&&drawBlock;
-   if(landing&&drawBlock){
+   if(landing&&drawBlock)for(const card of Array.isArray(landing)?landing:[landing]){
     // Both meshes coincide through the short lighting transition. Hand
     // the highlights over before the bound sheet starts to bend.
-    const sheet=landing.sheet,m=sheet.material;
+    const sheet=card.sheet,m=sheet.material;
     m.uniforms.opacity.value=ease((progress-.35)/.09);
     if(progress<.44){
      sheet.visible=progress>.35;

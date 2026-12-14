@@ -32,7 +32,7 @@ export function timeline(reduced=false){
   get running(){return frozen?false:goal==='closed'?closing<1:goal==='out'?
    closing>0||expanded<1||mix<1||moving:expanded>0||closing>0},
   pause(){moving=!moving;frozen=!moving&&goal==='out'},
-  show(key){
+  show(key,resume=null){
    const index=formations.indexOf(key);
    if(index===-1)return;
    frozen=false;
@@ -42,7 +42,19 @@ export function timeline(reduced=false){
    }
    if(goal!=='out')moving=!reduced;
    goal='out';
+   if(resume){
+    clock=resume.clock;
+    travel=key==='tunnel'?resume.travel:0;
+    moving=resume.moving
+   }
    if(reduced){expanded=1;closing=0}
+  },
+  // An explicit gesture may seek even while paused. Releasing it must
+  // not restart a paused scene or change the global animation speed.
+  seek(time){
+   if(goal!=='out'||expanded<1||mix<1||!Number.isFinite(time))return;
+   if(target==='wave')clock=time;
+   if(target==='tunnel')travel=time
   },
   gather(close=false){
    frozen=false;
@@ -68,7 +80,7 @@ export function timeline(reduced=false){
     clock+=ms/1000;
     travel+=ms/1000*ease((weights[1]-.7)/.3)*ease((expanded-.7)/.3)
    }
-   if(!expanded||!weights[1])travel=0;
+   if(!expanded||!weights[1]&&target!=='tunnel')travel=0;
    if(!expanded&&goal!=='out'){clock=0;mix=1;weights=formations.map(name=>Number(name===target))}
    return {expanded,clock,travel,weights,shut:ease(closing/.52),dark:ease((closing-.67)/.33)}
   }
