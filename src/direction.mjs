@@ -74,7 +74,7 @@ export function lightTable(reduced=false){
     o[key]=Math.abs(d)<.0006?to:o[key]+d*r;
     changed=true
    };
-   follow(api,'level',+api.active,135);
+   follow(api,'level',+api.active,api.active?135:210);
    follow(api,'glass',+api.lit,120);
    if(api.hover)leaf(api.hover);
    // Finish lowering a previous proof before another crosses the centre.
@@ -83,7 +83,7 @@ export function lightTable(reduced=false){
    for(const [p,a] of marks){
     follow(a,'x',a.dx,p===api.held?23:110);
     follow(a,'y',a.dy,p===api.held?23:110);
-    follow(a,'turn',+a.back,126);
+    follow(a,'turn',+a.back,174);
     follow(a,'focus',+(!lowering&&api.close===p),api.close!==p&&api.close?49:108);
     follow(a,'lift',p===api.held?1:p===(api.held||api.hover)&&!api.close?.68:p===api.selected?.19:0,96)
    }

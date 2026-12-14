@@ -10,9 +10,24 @@ const V=T.Vector3;
 // print frame. Different parts of the leaf trail the sewn edge in flight.
 const vertexShader=`
  uniform float curl, twist;
+ uniform mat4 beforeLeaf,afterLeaf;
+ uniform vec4 bendPair;
+ uniform vec2 proximity;
  varying vec2 paperUV;
  varying vec3 paperNormal;
- varying float depth,face;
+ varying float depth,face,contactShade;
+ // Project into the neighbour's sheet coordinates. Only the side of
+ // this leaf facing that neighbour receives the soft contact shadow.
+ float shelter(vec3 at,vec3 axis,mat4 other,vec2 bend){
+   vec3 q=(other*vec4(at,1.)).xyz;
+   vec2 xy=clamp(q.xy,vec2(-1.,-1.4),vec2(1.,1.4));
+   float k=bend.x+bend.y*xy.y;
+   vec3 delta=vec3(xy,.5*k*xy.x*xy.x)-q;
+   float rr=dot(delta,delta);
+   float facing=dot(mat3(other)*axis,delta)*inversesqrt(.001+rr);
+   float wrap=.24+.76*smoothstep(-.19,.7,facing);
+   return wrap/(1.+8.5*rr);
+ }
  void main(){
    paperUV=position.xy/vec2(2.,2.8)+.5;face=normal.z;
    float x=position.x,y=position.y;
@@ -23,8 +38,13 @@ const vertexShader=`
    float dz=abs(k)<.0001?0.:2.*halfSin*halfSin/k;
    vec3 tangent=vec3(cos(a),0.,sin(a));
    vec3 crossGrain=vec3(-twist*x*x*sin(a)/3.,1.,.5*twist*x*x);
-   paperNormal=normalMatrix*cross(tangent,crossGrain);
-   vec4 p=modelViewMatrix*vec4(dx,y,dz+position.z,1.);
+   vec3 axis=cross(tangent,crossGrain);
+   paperNormal=normalMatrix*axis;
+   vec3 local=vec3(dx,y,dz+position.z);
+   contactShade=1.;
+   if(proximity.x>0.)contactShade-=proximity.x*shelter(local,axis*face,beforeLeaf,bendPair.xy);
+   if(proximity.y>0.)contactShade-=proximity.y*shelter(local,axis*face,afterLeaf,bendPair.zw);
+   vec4 p=modelViewMatrix*vec4(local,1.);
    depth=-p.z;
    gl_Position=projectionMatrix*p;
  }`;
@@ -33,10 +53,10 @@ const fragmentShader=`
  uniform sampler2D ink,verso,fibres;
  uniform float onTable,glass,hasBack,picked,focal,defocus;
  uniform vec3 lightDir, tint;
- uniform float gain, shade, mist;
+ uniform float gain, shade, mist, opacity;
  varying vec2 paperUV;
  varying vec3 paperNormal;
- varying float depth,face;
+ varying float depth,face,contactShade;
  void main(){
    vec2 st=paperUV;
    vec3 n=normalize(paperNormal);
@@ -58,7 +78,7 @@ const fragmentShader=`
    vec3 diffuse=printRGB*(vec3(.31,.305,.296)+tint*.81*key);
    vec2 edge=min(st,1.-st)/max(fwidth(st),vec2(.0001));
    float cut=1.-smoothstep(.0,.72,min(edge.x,edge.y));
-   vec3 colour=(diffuse+(.021*glint+.052*rim)*tint+cut*.13)*shade;
+   vec3 colour=(diffuse*contactShade+(.021*glint+.052*rim)*tint+cut*.13)*shade;
    float body=.67+.35*abs(dot(n,lightDir));
    colour=mix(colour,printRGB*(body+.19*glass)+glint*(.024+.05*inkLevel)+rim*.035,onTable);
    float line=1.-smoothstep(.75,1.8,min(edge.x,edge.y));
@@ -69,27 +89,51 @@ const fragmentShader=`
    colour*=mix(vec3(1.),vec3(1.13,.14,.12),rig.w*(1.-onTable));
    colour*=1.+rig.z*(1.-onTable)*(sweep*1.1-.64)+rig.y*(rim*.6-.13)*(1.-onTable);
    colour*=handShade((36.-depth)*.18);
-   gl_FragColor=vec4(colour*gain*falloff*falloff,1.-glass*.29*(1.-.94*focal));
+   gl_FragColor=vec4(colour*gain*falloff*falloff,opacity*(1.-glass*.29*(1.-.94*focal)));
    #include <colorspace_fragment>
  }`;
 
 // One continuous sewn line. Reuse its rings instead of allocating and
 // uploading a new TubeGeometry and material on every animation frame.
-function filament(count){
- const sides=6,steps=max(24,count*6);
+function filament(count,lightDir,mist){
+ const sides=9,steps=max(24,count*6);
  const points=Array.from({length:max(2,count)},()=>new V());
  const path=new T.CatmullRomCurve3(points,false,'catmullrom',.42);
  const g=new T.BufferGeometry(),indices=[];
  const p=new T.BufferAttribute(new Float32Array((steps+1)*sides*3),3).setUsage(T.DynamicDrawUsage);
+ const n=new T.BufferAttribute(new Float32Array(p.array.length),3).setUsage(T.DynamicDrawUsage);
  const colour=new T.BufferAttribute(new Float32Array(p.array.length),3);
+ const cx=[],cy=[];
+ for(let j=0;j<sides;j++){
+  cx.push(cos(2*PI*j/sides));cy.push(sin(2*PI*j/sides))
+ }
  for(let i=0;i<=steps;i++)for(let j=0;j<sides;j++){
   const a=i*sides+j,b=i*sides+(j+1)%sides;
-  const intensity=.74+.25*cos(j*2*PI/sides+i*.21);
+  const intensity=.9+.1*cos(j*6*PI/sides+i*.89);
   colour.setXYZ(a,intensity,.027*intensity,.006*intensity);
   if(i)indices.push(a-sides,b-sides,a,b-sides,b,a)
  }
- g.setAttribute('position',p);g.setAttribute('color',colour);g.setIndex(indices);
- const mesh=new T.Mesh(g,new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true}));
+ g.setAttribute('position',p);g.setAttribute('color',colour);g.setAttribute('normal',n);g.setIndex(indices);
+ const mesh=new T.Mesh(g,new T.ShaderMaterial({
+  side:T.DoubleSide,vertexColors:true,uniforms:{lightDir,mist},
+  vertexShader:`varying vec3 yarn,axis; varying float depth;
+   void main(){
+    vec4 p=modelViewMatrix*vec4(position,1.);
+    depth=-p.z;yarn=color;axis=normalMatrix*normal;
+    gl_Position=projectionMatrix*p;
+   }`,
+  fragmentShader:`varying vec3 yarn,axis; varying float depth;
+   uniform vec3 lightDir;uniform float mist;
+   void main(){
+    vec3 n=normalize(axis);
+    float diffuse=max(0.,dot(n,lightDir));
+    float sheen=pow(max(0.,dot(n,normalize(lightDir+vec3(0.,0.,1.)))),12.);
+    vec3 colour=yarn*(.38+.72*diffuse)+vec3(.11,.055,.034)*sheen;
+    float fade=1.-mist*smoothstep(23.,108.,depth);
+    gl_FragColor=vec4(colour*fade*fade,1.);
+    #include <colorspace_fragment>
+   }`
+ }));
  mesh.name='Нить · разлёт';mesh.frustumCulled=false;
  const at=new V(),next=new V(),tangent=new V(),u=new V(),v=new V();
  function update(radius){
@@ -102,12 +146,13 @@ function filament(count){
    if(Math.abs(tangent.dot(u))>.99)u.set(0,1,0);
    v.crossVectors(tangent,u).normalize();u.crossVectors(v,tangent);
    for(let j=0;j<sides;j++){
-    const a=radius*cos(2*PI*j/sides),b=radius*sin(2*PI*j/sides);
-    p.setXYZ(i*sides+j,at.x+a*u.x+b*v.x,at.y+a*u.y+b*v.y,at.z+a*u.z+b*v.z)
+    const a=cx[j],b=cy[j],x=a*u.x+b*v.x,y=a*u.y+b*v.y,z=a*u.z+b*v.z;
+    n.setXYZ(i*sides+j,x,y,z);
+    p.setXYZ(i*sides+j,at.x+radius*x,at.y+radius*y,at.z+radius*z)
    }
    at.copy(next)
   }
-  p.needsUpdate=true
+  p.needsUpdate=n.needsUpdate=true
  }
  return {mesh,points,update}
 }
@@ -141,19 +186,22 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
  const sheets=rows.flat().map(n=>{
   const ink=prints[n-1],verso=prints[reverse[n]-1];
   const mat=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:{
+   beforeLeaf:{value:new T.Matrix4()},afterLeaf:{value:new T.Matrix4()},bendPair:{value:new T.Vector4()},proximity:{value:new T.Vector2()},
    ...uniforms,onTable,glass,verso:{value:verso||ink},hasBack:{value:+!!verso},fibres:{value:fibres},picked:{value:0},
-   ink:{value:ink},curl:{value:0},twist:{value:0},shade:{value:1},focal:{value:0},defocus:{value:0},lightDir,tint,gain,mist
+   ink:{value:ink},curl:{value:0},twist:{value:0},shade:{value:1},focal:{value:0},defocus:{value:0},opacity:{value:1},lightDir,tint,gain,mist
   }});
   const sheet=new T.Mesh(geo,mat);
   sheet.name='Лист '+n;sheet.userData.page=n;
   group.add(sheet);return sheet
  });
  const shadows=sheets.map(()=>{const s=new T.Mesh(shadowGeo,shadowMaterial());s.visible=false;group.add(s);return s});
- const count=sheets.length,thread=filament(count);group.add(thread.mesh);
+ const count=sheets.length,thread=filament(count,lightDir,mist);group.add(thread.mesh);
  const placed=new V(),hook=new V(),tmp=new T.Quaternion();
  const euler=new T.Euler(0,0,0,'ZYX'),section=new T.Euler(0,0,0,'YXZ');
  const ribbon=new T.Quaternion(),portraitTurn=new T.Quaternion();
  const vertical=new V(0,0,1);
+ const inverse=sheets.map(()=>new T.Matrix4());
+ const edgeTint=new T.Color();
  let grid,ratio,coverage,order;
  const rollTurns=new Float32Array(count).fill(NaN);
  const levels=new Float32Array(count);
@@ -181,6 +229,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
   }
  }
  function update(frame,aspect,fill,light,brightness){
+  let proof=null;
   const {expanded,clock:t,travel=0,weights:[archive,tunnel,wave],page,rx,ry,flex}=frame;
   const pull=ease(expanded);
   const desk=frame.desk,d=(desk?.level||0)*archive;
@@ -192,7 +241,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
      (grid[a].row%2?b-a:a-b))
   }
   lightDir.value.fromArray(light.loc).normalize();
-  tint.value.set(light.key).lerp(new T.Color(light.edge),.11);
+  tint.value.set(light.key).lerp(edgeTint.set(light.edge),.11);
   gain.value=brightness;mist.value=.91*tunnel;
   group.rotation.set(rx*pull,ry*pull,0,'YXZ');
   const portrait=aspect<.88;
@@ -229,14 +278,17 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
    m.verso.value=((selected||close)&&back&&frame.hd?.(back))||prints[back-1]||prints[i];
    m.focal.value=onTable.value*close;
    m.defocus.value=onTable.value*raised*(1-close)*ease((expanded-.58)/.42);
-   m.picked.value=selected&&!frame.t?onTable.value*(1-close):0;
+   m.picked.value=selected&&frame.t==null?onTable.value*(1-close)*ease((expanded-.7)/.3):0;
+   m.opacity.value=1;sheet.material.polygonOffset=false;
+   m.proximity.value.set(0,0);
    sheet.material.transparent=glass.value>.001;sheet.material.depthWrite=!sheet.material.transparent;
    const distance=abs(idx-page)/count;
    const gathering=frame.anchor&&frame.anchor!==idx;
    const delay=gathering?.32+.27*distance:.035+.257*distance;
    const lift=ease((expanded-delay)/(gathering?.635-.25*distance:.68));
    sheet.visible=lift>.0002;
-   const side=idx<=page?-1:1;
+   const facePage=state?.back&&back?back:idx;
+   const side=frame.anchor===idx?(facePage===page?-1:1):(idx<=page?-1:1);
    const swish=sin(PI*lift);
    const phi=u*PI*2.35-t*.66-.91;
    const depth=cos(phi);
@@ -251,7 +303,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
    if(frame.t!=null){
     const ref=frame.t<26.9?0:(26.9-21.7)*1.47;
     rollTurns[i]=Math.round((i*.604+ref*.19-PI/2)/(2*PI))
-   }else if(tunnel===0||tunnel===1||Number.isNaN(rollTurns[i]))rollTurns[i]=Math.round(roll/(2*PI));
+   }else if(tunnel===0||(tunnel===1&&lift===1)||Number.isNaN(rollTurns[i]))rollTurns[i]=Math.round(roll/(2*PI));
    // A travelling, twisted ribbon. Each page is a separate curved surface.
    const length=portrait?17.1:20.1;
    const wx=(u-.5)*length+.55*sin(phi);
@@ -296,6 +348,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
    m.twist.value=(.057+.035*wave)*sin(t*1.18+i*.122)*lift+swish*.13*flutter*flex;
    m.shade.value=mix(.59,1,lift)*(.97-.21*wave*(1-depth)-.035*cos(i*.84));
    const tableMix=d*lift;
+   let flip=0;
    const contact=frame.anchor?ease((expanded-.94)/.06):ease((tableMix-.84)/.16);
    shadow.visible=contact>.001&&close<.56;
    sheet.renderOrder=tableMix>.8?2+(state?.order||0)+(close>.05?1000000:0):0;
@@ -308,7 +361,10 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
     sheet.position.lerp(placed,tableMix);
     const scale=mix(cell.scale,min(15.96*fill*.918/2.8,15.96*aspect*.84/2)*(1-top/36),close);
     sheet.scale.setScalar(mix(sheet.scale.x,scale,tableMix));
-    tmp.setFromEuler(euler.set((-.12*level-.023*breeze)*(1-close),PI*spin+.08*height*(1-close),.016*sin(i*3.1)*(height+breeze)*(1-close)));
+    // Keep an explicit signed rotation for the verso. A shortest-path
+    // slerp switches hemispheres when the lift tips past 180 degrees.
+    flip=PI*spin*ease(tableMix);
+    tmp.setFromEuler(euler.set((-.12*level-.023*breeze)*(1-close),.08*height*(1-close),.016*sin(i*3.1)*(height+breeze)*(1-close)));
     sheet.quaternion.slerp(tmp,tableMix);
     m.curl.value=mix(m.curl.value,(.013+.006*cos(i*7)+level*.24+high*.34)*(1-.68*close),tableMix);
     m.twist.value=mix(m.twist.value,(.009+.028*breeze)*sin(i*.28)*(1-close),tableMix);
@@ -331,6 +387,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
       mix(.078+.042*(1-distance),min(placed.z,1.65),lift)+bend*(.55+.48*distance));
      sheet.scale.setScalar(mix(.984,cell.scale,lift));
      sheet.quaternion.setFromEuler(euler.set(0,-side*(frame.hinge||0),0)).slerp(tmp,lift);
+     flip=PI*spin*lift;
      sheet.rotateY(-side*bend*.62);
      if(shadow.visible){
       shadow.position.x=sheet.position.x+cell.scale*.03;
@@ -348,8 +405,9 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
     const face=state?.back&&back?PI:0;
     sheet.position.lerp(placed.set(side*(1-.59*landing),0,.14+hinge+4.9*landing),move);
     sheet.scale.setScalar(mix(sheet.scale.x,.984+landing*(min(1.86,aspect*3.1)-.984),move));
-    tmp.setFromEuler(euler.set(-.12*landing,face-side*(hinge+.13*landing),0));
+    tmp.setFromEuler(euler.set(-.12*landing,-side*(hinge+.13*landing),0));
     sheet.quaternion.slerp(tmp,move);
+    flip=mix(flip,face,move);
     sheet.renderOrder=1000001;
     m.curl.value=mix(m.curl.value,.086*landing,move);
     m.twist.value*=1-move;
@@ -357,9 +415,14 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
     sheet.visible=expanded>.136;
     if(back&&state?.back&&back!==idx)m.verso.value=frame.hd?.(back)||prints[back-1]
    }
+   if(flip)sheet.rotateY(flip);
+   if(frame.anchor===idx&&expanded<.53&&expanded>.078){
+    sheet.updateWorldMatrix(true,false);
+    proof={sheet,side,reversed:!!(state?.back&&back),progress:expanded,matrix:sheet.matrixWorld,curl:m.curl.value,twist:m.twist.value}
+   }
    // Thread the bottom edge of each leaf. In the archive the thread
    // reverses direction on alternate rows and lies in the negative space.
-   hook.set(0,-1.43,.04).applyQuaternion(sheet.quaternion).multiplyScalar(sheet.scale.x).add(sheet.position);
+   hook.set(0,-1.388,0).applyQuaternion(sheet.quaternion).multiplyScalar(sheet.scale.x).add(sheet.position);
    const knot=thread.points[i];
    knot.set(0,-.55+1.1*u,.108);
    if(archive){
@@ -372,10 +435,36 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
    }
    knot.lerp(hook,ease(expanded))
   }
+  // Two neighbouring folds share light. Compute the transforms once per
+  // sheet, not per pixel. The desk and the bound book have their own shadows.
+  const strength=(.36*wave+.44*tunnel)*ease((expanded-.44)/.43);
+  if(strength>.001){
+   for(let i=0;i<count;i++){
+    sheets[i].updateMatrix();
+    inverse[i].copy(sheets[i].matrix).invert()
+   }
+   for(let i=0;i<count;i++){
+    const sheet=sheets[i],m=sheet.material.uniforms;
+    if(!sheet.visible)continue;
+    if(sheets[i-1]?.visible){
+     const a=sheets[i-1].material.uniforms;
+     m.beforeLeaf.value.multiplyMatrices(inverse[i-1],sheet.matrix);
+     m.bendPair.value.x=a.curl.value;m.bendPair.value.y=a.twist.value;
+     m.proximity.value.x=strength
+    }
+    if(sheets[i+1]?.visible){
+     const b=sheets[i+1].material.uniforms;
+     m.afterLeaf.value.multiplyMatrices(inverse[i+1],sheet.matrix);
+     m.bendPair.value.z=b.curl.value;m.bendPair.value.w=b.twist.value;
+     m.proximity.value.y=strength
+    }
+   }
+  }
   // When indexing changes from folio order to a serpentine grid, withdraw
   // the thread before re-lacing. Otherwise it cuts diagonally across print.
   const laced=ease((max(archive,tunnel,wave)-.81)/.19);
   thread.update((.019*wave+.015*tunnel+.017*archive)*ease((expanded-.8)/.18)*(1-d)*laced)
+  return proof
  }
  function pick(ray){
   if(!grid)return null;

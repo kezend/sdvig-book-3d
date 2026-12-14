@@ -105,6 +105,8 @@ export const studioLight=`
  uniform float opacityPaper,turnPhase;
  uniform vec2 raySlope;
  varying vec3 worldSheet;
+ varying float paperSpan;
+ uniform float closingAngle;
  float fineFibre(vec2 uv){
    vec3 h=fract(uv.xyx*vec3(.1031,.1030,.0973));
    h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);
@@ -176,9 +178,10 @@ export const paperLight=`
  vec3 gleam=incoming*brightness*(.014+.028*inkDepth)*grazing*keyLevel;
  gleam+=brightness*(.025+flax*.018)*windowLight*vec3(1.,.966,.88)*(1.-.68*inkDepth);
  outgoingLight+=gleam+incoming*.03*fibreSheen*(1.-.72*inkDepth);
- float hinge=abs(worldSheet.x);
- float gutter=exp(-hinge*10.4)*(1.-caseMode);
- float ridge=exp(-pow(abs(hinge-.155)*7.5,2.))*(1.-caseMode);
+ float hinge=mix(abs(worldSheet.x),paperSpan,smoothstep(0.,.19,closingAngle));
+ float inSpine=(1.-caseMode)*(1.-turnLight*smoothstep(.15,.55,worldSheet.z));
+ float gutter=exp(-hinge*10.4)*inSpine;
+ float ridge=exp(-pow(abs(hinge-.155)*7.5,2.))*inSpine;
  outgoingLight*=vec3(1.)-gutter*vec3(.238,.286,.326);
  outgoingLight+=incoming*diffuseColor.rgb*brightness*(vec3(.036,.021,.012)*gutter+.061*ridge*keyLevel);
  // Registration is in the sheet's UV frame, even when it twists in the air.

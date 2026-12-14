@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {openBinding,refinePages} from './finish.mjs';
+import {ease} from './performance.mjs';
 
 const { PI, sin, cos, exp, max, min, sqrt } = Math;
 const clamp = x => max(0, min(1, +x || 0));
@@ -456,6 +457,7 @@ export function makeBook(model,compact=false) {
 
   let prev={};
   function update(o) {
+    releaseLanding();
     if(compression)pressBlock(0);
     if(o.cover)bindMap(title,o.cover);
     const nextF=clamp(o.fraction),nextOpen=clamp(o.open),nextBend=clamp(o.curve);
@@ -480,6 +482,7 @@ export function makeBook(model,compact=false) {
       ink(page,face,back);
       if(rebuild||last!==suction||fold!==was||upper!==wasUpper) shape(page,t,fold,upper,false,0);
       const showUnder=fold>0||!!(suction&&page.s===(backwards?-1:1));
+      under.source=below;
       under.face.visible=showUnder;
       if(showUnder) {
         bindMap(under.face,below);
@@ -517,6 +520,56 @@ export function makeBook(model,compact=false) {
   function sampleBlock(out){
     const middle=Math.round(M/2)*(N+1)+N;
     out.set(zL[middle]-airL[middle],zR[middle]-airR[middle]);
+  }
+  // The chosen proof becomes the actual top sheet of the book. Work
+  // from its saved, fully shaped surface on every frame, including when
+  // scrubbing backwards. Neither the crease nor the print UVs are reset.
+  let landing=null;
+  const saved=new Float32Array(3*K),point=new T.Vector3(),local=new T.Matrix4();
+  function releaseLanding(){
+    if(!landing)return;
+    const {page,under,visible}=landing;
+    page.geo.attributes.position.array.set(saved);
+    changed(page.geo,N+1,M+1,page.s);
+    page.thicken();under.face.visible=visible;
+    landing=null
+  }
+  function land(proof){
+    if(!proof||proof.progress<=.078||proof.progress>=.53){
+      releaseLanding();return
+    }
+    const {side,reversed,matrix,twist,curl,progress}=proof;
+    const page=side<0?left:right,under=side<0?underL:underR;
+    const p=page.geo.attributes.position.array,uv=page.geo.attributes.uv.array;
+    if(landing?.page!==page){
+      releaseLanding();
+      saved.set(p);
+      landing={page,under,visible:under.face.visible};
+      if(!under.face.visible){
+        bindMap(under.face,under.source);
+        shape(under,0,0,false,false,-.0035)
+      }
+      under.face.visible=true
+    }
+    group.updateWorldMatrix(true,false);
+    local.copy(group.matrixWorld).invert().multiply(matrix);
+    const face=reversed?-1:1;
+    for(let i=0;i<K;i++){
+      const x=face*(2*uv[i*2]-1),y=2.8*(uv[i*2+1]-.5);
+      const k=curl+twist*y,a=x*k;
+      // Same arc and paper thickness as the flight mesh, even on the verso.
+      const dx=Math.abs(k)<.0001?x:sin(a)/k;
+      const dz=Math.abs(k)<.0001?0:2*sin(a*.5)**2/k;
+      point.set(dx,y,dz+face*.0025).applyMatrix4(local);
+      // Contact rolls from the binding towards the fore-edge.
+      const u=(i%(N+1))/N,start=.078+.055*(1-u);
+      const w=ease((progress-start)/(.35-start)),j=3*i;
+      p[j]=saved[j]+(point.x-saved[j])*w;
+      p[j+1]=saved[j+1]+(point.y-saved[j+1])*w;
+      p[j+2]=saved[j+2]+(point.z-saved[j+2])*w+.075*u*u*sin(PI*w)
+    }
+    changed(page.geo,N+1,M+1,side);
+    page.thicken()
   }
   // Fold the complete left stack about the centre of the sewn block.
   // Capture the uncompressed profile once, including creases. The boards
@@ -560,14 +613,22 @@ export function makeBook(model,compact=false) {
     }
     if(!amount)surfaces.length=0
   }
-  const hinges3D=[new T.Matrix4(),new T.Matrix4()],pivot=new T.Matrix4();
+  const hinges3D=[new T.Matrix4(),new T.Matrix4()],pivot=new T.Matrix4(),spine=new T.Matrix4();
   let hinged=false;
   function shut(t){
+    if(t)releaseLanding();
     if(!t&&!hinged)return;
     hinged=t>0;
     const z=.0873;
     const q=clamp((t-.05)/.78);
     pressBlock(q*q*(3-2*q));
+    // The eight signatures follow the bisector of the boards. Compress
+    // the pitch from the open to the closed spacing in the baked model,
+    // while carrying the actual sewn strands with their sewing holes.
+    spine.makeTranslation(-.987*t,0,.068+.0204*t);
+    spine.multiply(pivot.makeRotationY(PI*t*.5));
+    spine.multiply(pivot.makeScale(1-(1-.01435/.027)*compression,1,1-.42*compression));
+    spine.multiply(pivot.makeTranslation(0,0,-.068));
     for(let i=0;i<2;i++){
       // Remove each board's opening angle about the pastedown first.
       // Then pivot the front cover around the centre of the text block.
@@ -583,13 +644,9 @@ export function makeBook(model,compact=false) {
       if(hinged){
         const side=obj.userData.board;
         if(side)obj.matrix.premultiply(hinges3D[side>0?1:0]);
-        else{
-          obj.matrix.elements[12]-=.989*t;
-          obj.matrix.elements[0]*=1-.91*compression;
-          obj.matrix.elements[14]+=.02*compression
-        }
+        else obj.matrix.premultiply(spine)
       }
     }
   }
-  return {group,update,hit,sampleLeaf,sampleBlock,shut};
+  return {group,update,hit,sampleLeaf,sampleBlock,shut,land};
 }

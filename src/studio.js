@@ -45,7 +45,7 @@ export function studio(el,model,invalidate=()=>{}){
  key.shadow.bias=-.000043;key.shadow.normalBias=.00175;
  const softShadow=areaShadow(innerWidth<760);
  const stitchMap={value:stitchOcclusion(model)},trace={value:Array.from({length:21},()=>new T.Vector2())};
- const pileHeight={value:new T.Vector2(.14,.14)};
+ const pileHeight={value:new T.Vector2(.14,.14)},closingAngle={value:0};
  const paperThickness={value:.38},turnPhase={value:0};
  renderer.shadowMap.autoUpdate=false;
  renderer.shadowMap.needsUpdate=true;
@@ -131,11 +131,11 @@ export function studio(el,model,invalidate=()=>{}){
   mat.customProgramCacheKey=()=>obj.name==='Торец страницы'?(moving?'turnEdge':'pageEdge'):target;
   if(hasBack)mat.userData.show={value:0};
   mat.onBeforeCompile=sh=>{
-   Object.assign(sh.uniforms,lightingFX.uniforms,{air,windWeight:{value:slips?obj.userData.wind:1}});
+   Object.assign(sh.uniforms,lightingFX.uniforms,{air,closingAngle,windWeight:{value:slips?obj.userData.wind:1}});
    if(ground||receiving)sh.fragmentShader=sh.fragmentShader.replace('#include <shadowmap_pars_fragment>',softShadow);
    Object.assign(sh.uniforms,{pileHeight,stitchMap,paperTrace:trace,opacityPaper:paperThickness,turnPhase,floorTex:surf,lightTex:flux,surfaceTex:{value:(ground||cloth)?fibre.linen:fibre.pulp}, flax:flaxAmount,flatRef:ref,layerRise:lift,caseMode:binding,raySlope:sun,brightness:gain,outerColor:backdrop,turnLight:travel});
    if(hasBack){sh.uniforms.reversePrint=mat.userData.back;sh.uniforms.reverseAmount=mat.userData.show}
-   sh.vertexShader='varying vec3 worldSheet;\n'+sh.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nworldSheet=(modelMatrix*vec4(transformed,1.)).xyz;');
+   sh.vertexShader='varying vec3 worldSheet;varying float paperSpan;\n'+sh.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nworldSheet=(modelMatrix*vec4(transformed,1.)).xyz;paperSpan=abs(position.x);');
    if(!moving&&(paper||slips||obj.name==='Торец страницы')){
     sh.vertexShader='uniform vec3 air;uniform float windWeight;\n'+sh.vertexShader.replace('#include <begin_vertex>',`
      #include <begin_vertex>
@@ -222,6 +222,17 @@ export function studio(el,model,invalidate=()=>{}){
      `]:[])
     ]),
     beamShader,ground?floorShader:setShader,
+    ...(receiving||slips?[`
+      // The boards screen the sky as the opening narrows. Keep a little
+      // reflected light from the opposite print in the gutter.
+      float aperture=max(0.,1.-closingAngle);
+      float opening=paperSpan*sin(aperture*1.57079633);
+      float intake=smoothstep(.04,.91,closingAngle)*exp(-opening*2.35);
+      float pageEnd=1.-smoothstep(.0,.28,1.4-abs(worldSheet.y));
+      intake*=1.-.25*pageEnd;
+      outgoingLight*=vec3(1.)-vec3(.76,.803,.84)*intake;
+      outgoingLight+=diffuseColor.rgb*brightness*intake*vec3(.027,.017,.011);
+    `]:[]),
     ...(yarn?[`
       // Pick up the cotton fibres but keep the red in the recessed loops.
       outgoingLight*=vec3(1.17,.89,.82);
@@ -246,7 +257,7 @@ export function studio(el,model,invalidate=()=>{}){
  for(const parent of [book.group,cut.group])parent.traverse(o=>{if(o.isMesh)patch(o)});
 
  const ray=new T.Raycaster();
- let field=null,currentLight=looks[1],lastShut=0;
+ let field=null,currentLight=looks[1],lastShut=0,wasLanding=false;
  el.appendChild(renderer.domElement);
  const api={
   ready:i=>Promise.all([...materials,...(lighting[i]||lighting[1])]),
@@ -332,6 +343,7 @@ export function studio(el,model,invalidate=()=>{}){
    let {yaw,tilt,zoom,panX,panY}=o;
    const progress=show?.expanded||0,pull=ease(progress);
    const transition=o.bindingTravel,shut=transition?.shut??show?.shut??0;
+   closingAngle.value=shut;
    if(shut>0)air.value.multiplyScalar(1-ease(shut*3));
    const spine=(!transition&&o.spine)||shut>=.999;
    const bodyScale=1-ease((progress-.115)/.45);
@@ -350,9 +362,25 @@ export function studio(el,model,invalidate=()=>{}){
    plate.visible=deskLevel>.005;
    plate.material.uniforms.lit.value=show?.desk?.glass||0;
    plate.material.uniforms.visibleGlass.value=deskLevel;
+   let landing=null;
    if(field){
     field.group.visible=progress>0;
-    if(progress)field.update(show,camera.aspect,clean?.96:fill,currentLight,gain.value)
+    if(progress)landing=field.update(show,camera.aspect,clean?.96:fill,currentLight,gain.value)
+   }
+   book.land(drawBlock?landing:null);
+   if(wasLanding)renderer.shadowMap.needsUpdate=true;
+   wasLanding=!!landing&&drawBlock;
+   if(landing&&drawBlock){
+    // Both meshes coincide through the short lighting transition. Hand
+    // the highlights over before the bound sheet starts to bend.
+    const sheet=landing.sheet,m=sheet.material;
+    m.uniforms.opacity.value=ease((progress-.35)/.09);
+    if(progress<.44){
+     sheet.visible=progress>.35;
+     m.transparent=true;m.depthWrite=false;
+     m.polygonOffset=true;m.polygonOffsetFactor=-2;m.polygonOffsetUnits=-4
+    }
+    renderer.shadowMap.needsUpdate=true
    }
    const bound=transition?shut:+!!o.spine;
    const focus=transition?.seam??(o.spine?view.seam:0),top=transition?0:o.spine?view.top:0;

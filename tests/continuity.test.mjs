@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import * as T from 'three';
-import {timeline} from '../src/performance.mjs';
+import {timeline,ease} from '../src/performance.mjs';
 import {score,backOf,lightTable,bindingCamera} from '../src/direction.mjs';
 import {makeBook,makeBinding} from '../src/book.js';
 import {planRows} from '../src/routes.mjs';
@@ -15,8 +15,9 @@ function setup(){
  const rows=planRows(125),reverse=Array.from({length:126},(_,p)=>backOf(p,125,false));
  const field=scatter(rows,rows.flat().map(n=>({n})),{reverse});
  const render=(frame,aspect=16/9)=>{
-  field.update({page:98,flex:.72,hinge:0,...frame},aspect,.96,light,1);
-  field.group.updateMatrixWorld(true)
+  const proof=field.update({page:98,flex:.72,hinge:0,...frame},aspect,.96,light,1);
+  field.group.updateMatrixWorld(true);
+  return proof
  };
  return {field,render,sheets:field.group.children.slice(0,125)}
 }
@@ -74,6 +75,25 @@ test('rapid arrows with an enlarged sheet keep a single print in focus',()=>{
  assert.equal(d.close,87);assert.equal(d.leaf(87).focus,1)
 });
 
+test('switching formations mid-flip keeps turning through the same half revolution',()=>{
+ const {render,sheets,field}=setup();
+ for(const [hz,aspect] of [[24,4/3],[30,390/844],[60,16/9]]){
+  const d=lightTable(),s=timeline(),sheet=sheets[98],prev=new T.Quaternion();
+  s.show('archive');d.enter('glass',99);
+  const dt=1000/hz;
+  for(let i=0;i<5*hz;i++){
+   if(i===hz||i===3*hz)d.flip();
+   if(i===Math.ceil(3.19*hz)){d.leave();s.show('wave')}
+   d.step(dt);
+   const f=s.tick(dt);
+   render({...f,rx:0,ry:0,hinge:.47,desk:d},aspect);
+   if(i&&sheet.visible)assert.ok(prev.angleTo(sheet.quaternion)<Math.PI/4,'flip at '+i+' / '+hz);
+   prev.copy(sheet.quaternion)
+  }
+ }
+ field.dispose()
+});
+
 test('the helix and ribbon morph repeat exactly when scrubbed in either direction',()=>{
  const {field,render,sheets}=setup();
  function sample(t){
@@ -118,6 +138,63 @@ test('the portrait release never changes the direction of rotation in a single f
    last[j].copy(obj.quaternion)
   }
  }
+ field.dispose()
+});
+
+test('front and verso align with the physical sheet before contact, including reversed scrubbing',()=>{
+ const b=makeBook(model,true),{render,field}=setup();
+ for(const [index,back,page,side] of [[99,false,98,1],[98,false,98,-1],[116,true,114,1],[115,true,116,-1]]){
+  b.update({fraction:page/125,open:1,curve:.92,foldL:.91,foldR:.63,upperL:true});
+  const face=b.group.getObjectByName(side===1?'Правая страница':'Левая страница');
+  const {position,uv}=face.geometry.attributes;
+  const original=position.array.slice();
+  const d=lightTable(true);d.enter('glass',index);
+  if(back)d.flip();
+  d.step(1);
+  const place=p=>{
+   const scale=1-ease((p-.115)/.45);
+   b.group.scale.setScalar(scale);b.group.position.z=-5*(1-scale);
+   const proof=render({weights:[1,0,0],expanded:p,desk:d,anchor:index,clock:30,
+     rx:.18,ry:-.37,hinge:.47,page},390/844);
+   b.land(proof);b.group.updateMatrixWorld(true);
+   return proof
+  };
+  const proof=place(.395);
+  assert.equal(proof.side,side);assert.equal(proof.reversed,back);
+  const sign=back?-1:1;
+  for(let i=0;i<position.count;i+=113){
+   const x=(uv.getX(i)*2-1)*sign,y=(uv.getY(i)-.5)*2.8;
+   const k=proof.curl+proof.twist*y;
+   const point=new T.Vector3(Math.sin(k*x)/k,y,(1-Math.cos(k*x))/k+sign*.0025).applyMatrix4(proof.matrix);
+   const actual=new T.Vector3().fromBufferAttribute(position,i).applyMatrix4(face.matrixWorld);
+   assert.ok(point.distanceTo(actual)<1e-5)
+  }
+  place(.186);const partial=position.array.slice();
+  place(.29);place(.186);
+  assert.deepEqual(position.array,partial);
+  place(.06);
+  assert.deepEqual(position.array,original);
+  place(.25);b.shut(.6);b.shut(0);
+  assert.deepEqual(position.array,original)
+ }
+ field.dispose()
+});
+
+test('a change of spread during contact restores the correct underprint and crease',()=>{
+ const b=makeBook(model,true),{render,field}=setup();
+ const blank=b.group.getObjectByName('Правый блок');
+ const sheet=b.group.getObjectByName('Правая страница');
+ const params={open:.55,curve:.18,fraction:.4};
+ const prev=new T.Texture(),next=new T.Texture();
+ b.update({...params,foldR:.78,rightUnder:prev});
+ b.update({...params,rightUnder:next});
+ const original=sheet.geometry.attributes.position.array.slice();
+ b.land(render({...score(35.9,99),expanded:.225}));
+ assert.equal(blank.visible,true);
+ assert.equal(blank.material.map,next);
+ b.update(params);
+ assert.equal(blank.visible,false);
+ assert.deepEqual(sheet.geometry.attributes.position.array,original);
  field.dispose()
 });
 
