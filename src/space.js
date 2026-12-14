@@ -8,6 +8,7 @@ import {backOf,isDesk,isBrowse,leafNumber,specialView,lightTable,pinchPose,score
 import {foley} from './foley.mjs';
 import {formations,timeline,ease,shortArc} from './performance.mjs';
 import {proofSet} from './proofs.js';
+import {limitDetail} from './browse.mjs';
 const $=id=>document.getElementById(id), all=q=>Array.from(document.querySelectorAll(q)),on=(id,fn)=>$(id).onclick=fn;
 const paths={
 sun:'M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6 6M18 18L19 19M5 19L6 18M18 6L19 5M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0',
@@ -132,6 +133,11 @@ function frameReset(){
  reframe=null;Object.assign(framing,neutralFrame);
  $('zoom').textContent='100%';dirty=true
 }
+function containDetail(){
+ if(!desk.active||!desk.close||reframe)return;
+ const side=desk.sequence.pages[desk.close].side;
+ limitDetail(framing,innerWidth,innerHeight,side,side?desk.crease:0,desk.browsing,document.body.classList.contains('clean'))
+}
 function frameZoom(q,x=innerWidth/2,y=innerHeight/2){
  reframe=null;
  const value=clamp(q,.42,7),r=value/framing.zoom;
@@ -252,6 +258,7 @@ function adjacentForm(direction){
 }
 function advanceShow(dt){
  frameAdvance(dt);
+ containDetail();
  if(dolly?.binding)return;
  if(probe&&show.goal==='out'&&!desk.active&&!drag&&frame.expanded===1){
   probe.ms+=dt;
@@ -351,6 +358,7 @@ function loadProof(n){
 }
 function inspectPrint(p=desk.selected){
  if(!desk.active)return;
+ helptext('');
  p=leader(p);
  cancelOpen();
  const back=desk.close===p;
@@ -465,7 +473,6 @@ async function examineFlyingLeaf(p){
  await scatterInto('fan');
  if(desk.active&&desk.layout==='fan'&&desk.selected===leader(p)&&!desk.close){
   returnShot=saved;inspectPrint(p);
-  helptext('Esc или свайп вниз — обратно к разлёту · Enter — открыть разворот')
  }
 }
 function browseTo(value){
@@ -1338,7 +1345,9 @@ surface.onpointerdown=e=>{
  if(pointers.size!==1)return;
  const cover=mode==='spine'&&focusKey==='top'||caseInAir();
  const hit=physical()&&!inField()&&(mode!=='spine'||cover)?space.hit(x,y,cover,e.pointerType==='touch'?14:7):null;
- const pan=e.button===2||e.shiftKey||e.button===1;
+ // Above fit, a one-finger drag reads a detail without changing spreads.
+ const detail=desk.active&&!!desk.close&&framing.zoom>1.015;
+ const pan=e.button===2||e.shiftKey||e.button===1||detail;
  const orbit=physical()&&(e.altKey||rotateMode);
  let type='orbit';
  if(pan||!physical())type='pan';
@@ -1346,7 +1355,7 @@ surface.onpointerdown=e=>{
  else if(!orbit&&zoom>=1.55&&mode!=='orbit')type='pan';
  if(mode==='orbit')spin(false);
  const now=performance.now();
- drag={id:e.pointerId,link,x,y,lastX:x,lastY:y,pan,sample:now,distance:0,speed:0,
+ drag={id:e.pointerId,link,x,y,lastX:x,lastY:y,pan,detail,sample:now,distance:0,speed:0,
   threshold:e.pointerType==='touch'?7:4,type,hit,moved:false};
  if(desk.browsing&&!pan&&deskReady())drag.leaf=beginBrowse(x,y,desk.close||space.leafAt(x,y)?.page);
  else if(desk.active&&!pan)drag.leaf=startLeaf(x,y);
@@ -1468,6 +1477,7 @@ function endDrag(e,abort=false){
   return
  }
  if(desk.active){
+  if(d.detail&&!d.moved&&!abort){frameMove(neutralFrame);return}
   if(d.leaf?.browse){endBrowse(d,e,abort);return}
   if(abort&&d.leaf){
    const a=desk.leaf(d.leaf.p);a.dx=d.leaf.ox;a.dy=d.leaf.oy
@@ -1533,6 +1543,9 @@ let wheelDistance=0,wheelStamp=0;
 surface.addEventListener('wheel',e=>{
  e.preventDefault();if(film||paused||drag||pinch||routing||show.finale)return;
  const unit=e.deltaMode===1?16:e.deltaMode===2?innerHeight:1;
+ if(desk.active&&desk.close&&framing.zoom>1.015&&!e.ctrlKey&&!e.metaKey&&Math.abs(e.deltaX)>Math.abs(e.deltaY)){
+  reframe=null;framing.panX-=e.deltaX*unit;framing.panY-=e.deltaY*unit;dirty=true;return
+ }
  if(desk.browsing&&!desk.close&&!e.ctrlKey&&!e.metaKey){
   const now=performance.now(),delta=(Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY)*unit;
   if(now-wheelStamp>180||delta*wheelDistance<0)wheelDistance=0;

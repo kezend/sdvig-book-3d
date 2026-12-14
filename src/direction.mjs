@@ -52,7 +52,7 @@ export function lightTable(reduced=false){
  }
  const rest={level:0,glass:0,selected:0,hover:0,held:0,close:0,active:false,lit:false,
   layout:'table',count:0,fan:0,ring:0,fanAt:0,ringAt:0,spread:.68,pitch:.6,aperture:.68,incline:.6,scrubbing:0,preview:null,
-  sequence:null,folded:false,crease:0};
+  sequence:null,folded:false,crease:0,seek:null};
  const api={...rest,marks,leaf,
   get browsing(){return api.active&&isBrowse(api.layout)},
   get paired(){return !!api.sequence},
@@ -95,10 +95,11 @@ export function lightTable(reduced=false){
   reset(){marks.clear();stack.length=0;Object.assign(api,rest)},
   step(ms){
    let changed=false;
-   const follow=(o,key,to,period)=>{
+   const follow=(o,key,to,period,limit=Infinity)=>{
     const d=to-o[key];if(d===0)return;
     const r=reduced?1:1-Math.exp(-ms/period);
-    o[key]=Math.abs(d)<.0006?to:o[key]+d*r;
+    const change=reduced?d:Math.max(-limit,Math.min(limit,d*r));
+    o[key]=Math.abs(d)<.0006?to:o[key]+change;
     changed=true
    };
    follow(api,'level',+api.active,api.active?135:210);
@@ -106,12 +107,30 @@ export function lightTable(reduced=false){
    follow(api,'fan',+(api.active&&api.layout==='fan'),153);
    follow(api,'ring',+(api.active&&api.layout==='ring'),153);
    follow(api,'crease',+api.folded,142);
+   if(api.seek){
+    api.seek.phase+=Math.min(ms,50)/440;
+    if(api.seek.phase>=1)api.seek=null;
+    changed=true
+   }
    if(api.fan||api.ring){
     const target=api.scrubbing||api.sequence?.pages[api.selected]?.number||api.selected;
     const count=api.sequence?.rows.length||api.count;
-    follow(api,'fanAt',target,api.scrubbing?36:116);
+    // A long seek must not spin the front spread through the camera in a
+    // single frame. Short drags still follow the pointer without a ramp.
+    const pace=Math.min(1,ms/26);
     const offset=count?ringDelta(target-api.ringAt,count):target-api.ringAt;
-    follow(api,'ringAt',api.ringAt+offset,api.scrubbing?36:122);
+    const distance=api.layout==='ring'?offset:target-api.fanAt;
+    if(api.browsing&&!reduced&&Math.abs(distance)>6){
+     // Jump to a distant chapter in one motion. The renderer interpolates
+     // from each spread's last position, including an interrupted jump.
+     api.seek={phase:0};
+     api.fanAt=target;api.ringAt+=offset;changed=true
+    }else{
+     if(!api.fan)api.fanAt=target;
+     else follow(api,'fanAt',target,api.scrubbing?36:116,pace*1.14);
+     if(!api.ring)api.ringAt+=offset;
+     else follow(api,'ringAt',api.ringAt+offset,api.scrubbing?36:122,pace*.88)
+    }
     follow(api,'spread',api.aperture,90);
     follow(api,'pitch',api.incline,90);
    }

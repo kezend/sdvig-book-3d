@@ -1,5 +1,40 @@
 import {ringDelta} from './direction.mjs';
-import {ease} from './performance.mjs';
+import {ease,sceneFill} from './performance.mjs';
+
+// Projected half-page width, in viewport heights before user magnification.
+export const focusUnit=(aspect,fill,wing,crease,browsing)=>
+ Math.min(fill*(.918-.065*crease)/2.8,aspect*(browsing?.88:.84)/(wing?4:2));
+
+export function limitDetail(view,width,height,wing,crease,browsing,clean){
+ const unit=height*focusUnit(width/height,clean?.96:sceneFill(width,height,true),wing,crease,browsing);
+ const excess=Math.max(0,view.zoom-1)*unit;
+ const x=excess*(wing?2:1),y=excess*1.4;
+ view.panX=Math.min(x,Math.max(-x,view.panX));
+ view.panY=Math.min(y,Math.max(-y,view.panY))
+}
+
+// Each pair owns a single trajectory. Capture the pose at the instant
+// a long jump begins so a second jump can pick up mid-animation.
+export function spreadTracks(count){
+ const current=Array.from({length:count},()=>({}));
+ const start=Array.from({length:count},()=>({}));
+ const previous=new Array(count).fill(null);
+ return (desk,total,aspect,fill,pair)=>{
+  const i=pair.number-1,pose=current[i];
+  if(pair.side>0)return pose;
+  const seek=desk.seek,from=start[i];
+  if(previous[i]!==seek){
+   if(seek)Object.assign(from,pose);
+   previous[i]=seek
+  }
+  browsePose(pose,desk,i+1,total,aspect,fill,pair);
+  if(seek&&from.scale){
+   const w=ease(seek.phase);
+   for(const key in pose)pose[key]=from[key]+(pose[key]-from[key])*w
+  }
+  return pose
+ }
+}
 
 // Coordinates in the front plane of the flight camera. Perspective is
 // applied once at the end so changing the depth never crops the front leaf.

@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {ease,gridLayout} from './performance.mjs';
 import {maskShader} from './atmosphere.js';
-import {browsePose} from './browse.mjs';
+import {browsePose,spreadTracks,focusUnit} from './browse.mjs';
 
 const {sin,cos,PI,max,min,abs}=Math;
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -210,6 +210,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
  const inverse=sheets.map(()=>new T.Matrix4());
  const edgeTint=new T.Color();
  const pose={},browseRotation=new T.Quaternion(),browsePosition=new V();
+ const track=spreadTracks(rows.length);
  const joint=new V(),axisY=new V(0,1,0),hingeRotation=new T.Quaternion();
  // Keep the inner edge on the hinge after the vertex shader curves the paper.
  function join(center,rotation,side,angle,scale,curl){
@@ -399,7 +400,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
     const top=11.4*close;
     placed.set(mix(offsetX,0,close),mix(offsetY,0,close),dz+top);
     sheet.position.lerp(placed,tableMix);
-    const scale=mix(cell.scale,min(15.96*fill*(.918-.065*crease)/2.8,15.96*aspect*.84/(wing?4:2))*(1-top/36),close);
+    const scale=mix(cell.scale,15.96*focusUnit(aspect,fill,wing,crease,false)*(1-top/36),close);
     angle=mix(angle,.018+.04*close+.48*crease,tableMix);
     sheet.scale.setScalar(mix(sheet.scale.x,scale,tableMix));
     // Keep an explicit signed rotation for the verso. A shortest-path
@@ -439,12 +440,12 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
     }
    }
    if(browsing>0&&tableMix>0){
-    const b=browsePose(pose,desk,n+1,units,aspect,fill,pair);
+    const b=pair?track(desk,units,aspect,fill,pair):browsePose(pose,desk,n+1,units,aspect,fill);
     const influence=browsing*(gathering?ease((lift-.33)/.67):tableMix);
     const flipHeight=pair?0:Math.sin(ease(state?.turn||0)*PI);
     if(pair)flip*=1-influence;
     browsePosition.set(b.x*(1-close),b.y*(1-close),mix(b.z+flipHeight*3.25,11.4,close));
-    const focusScale=min(15.96*fill*(.918-.065*crease)/2.8,15.96*aspect*.88/(wing?4:2))*(1-11.4/36);
+    const focusScale=15.96*focusUnit(aspect,fill,wing,crease,true)*(1-11.4/36);
     const scale=mix(b.scale,focusScale,close);
     const curl=mix(wing?.048:b.curl+.16*flipHeight,.011,close);
     browseRotation.setFromEuler(euler.set(b.rx*(1-close),b.ry*(1-close),b.rz*(1-close)));

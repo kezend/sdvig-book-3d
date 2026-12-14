@@ -197,6 +197,28 @@ test('both halves land together and release their own saved geometry',()=>{
  field.dispose()
 });
 
+test('the 40-second show carries intact spreads through archive, wave, tunnel, focus and landing',()=>{
+ const {render,sheets,field}=setup(),rows=planRows(125),sequence=spreadSequence(rows);
+ const point=(s,x,y)=>{
+  const k=s.material.uniforms.curl.value;
+  return new T.Vector3(Math.abs(k)<.0001?x:Math.sin(k*x)/k,y,
+   Math.abs(k)<.0001?0:(1-Math.cos(k*x))/k).applyMatrix4(s.matrixWorld)
+ };
+ for(let i=0;i<=215;i++){
+  const f=score(15+i/10,99,sequence);
+  const landed=render({...f,hinge:.41,page:98},390/844);
+  if(landed)assert.deepEqual(landed.map(proof=>proof.sheet.userData.page),[98,99]);
+  for(const [l,r] of rows.slice(1)){
+   const a=sheets[l-1],b=sheets[r-1];
+   assert.equal(a.visible,b.visible);
+   if(!a.visible)continue;
+   const y=i%2?1.4:-1.4;
+   assert.ok(point(a,1,y).distanceTo(point(b,-1,y))<.002*a.scale.x,'pair '+l+' at '+f.t)
+  }
+ }
+ field.dispose()
+});
+
 test('a change of spread during contact restores the correct underprint and crease',()=>{
  const b=makeBook(model,true),{render,field}=setup();
  const blank=b.group.getObjectByName('Правый блок');

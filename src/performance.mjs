@@ -7,6 +7,10 @@ export const shortArc=radians=>Math.atan2(Math.sin(radians),Math.cos(radians));
 // Horizontal clearance includes the projecting linen corners, not
 // just the sheet. Use the same envelope on either side of a square.
 export const spreadFrame=(aspect,fill)=>Math.max(3.99/fill,5.68/aspect);
+export function sceneFill(width,height,orbit){
+ const narrow=width<=860&&(height>590||height>=width);
+ return Math.max(.4,Math.min(.82,1-((narrow?251:156)+(orbit?52:0))/height))
+}
 export function ease(x){
  const t=clamp01(x);
  return t*t*(3-2*t)

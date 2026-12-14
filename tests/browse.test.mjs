@@ -4,10 +4,20 @@ import * as T from 'three';
 import {planRows,parseHash,hashFor} from '../src/routes.mjs';
 import {backOf,leafNumber,lightTable,ringDelta,spreadSequence} from '../src/direction.mjs';
 import {pdfLayout} from '../src/pdf-layout.mjs';
-import {browsePose} from '../src/browse.mjs';
+import {browsePose,limitDetail} from '../src/browse.mjs';
 import {scatter} from '../src/scatter.js';
 
 const keys=['fan','ring'];
+test('zoomed inspection keeps the print reachable and recentres exactly at fit',()=>{
+ for(const [w,h] of [[320,568],[1280,720],[844,390]])for(const side of [-1,0,1]){
+  const view={zoom:3,panX:10000,panY:-10000};
+  limitDetail(view,w,h,side,.5,true,false);
+  assert.ok(view.panX>0&&view.panX<w&&view.panY<0&&view.panY>-h);
+  view.zoom=1;
+  limitDetail(view,w,h,side,.5,true,false);
+  assert.ok(view.panX===0&&view.panY===0)
+ }
+});
 const rows=planRows(125),reverse=Array.from({length:126},(_,n)=>backOf(n,125,false));
 const light={key:0xffffff,edge:0xffeaaa,loc:[-3,2,3]};
 function setup(){
@@ -90,6 +100,54 @@ test('one slot at the seam of the orbit takes one step, not a full rotation',()=
  assert.equal(d.ringAt,126);
  d.select(125);d.step(25);
  assert.ok(d.ringAt>125&&d.ringAt<126)
+});
+
+test('long seeks may be interrupted without spinning the intervening spreads past the viewer',()=>{
+ const sequence=spreadSequence(rows),{render,sheets,field}=setup();
+ for(const layout of keys){
+  const d=lightTable();
+  d.enter(layout,125,125,sequence);
+  const tick=()=>{d.step(1000/24);render(d)};
+  for(let i=0;i<36;i++)tick();
+  const previous=sheets.map(s=>s.quaternion.clone());
+  for(let i=0;i<35;i++){
+   if(i===0)d.select(42);
+   if(i===4)d.select(105);
+   if(i===8)d.select(16);
+   tick();
+   for(const [j,s] of sheets.entries()){
+    assert.ok(previous[j].angleTo(s.quaternion)<Math.PI/4,layout+' frame '+i+' page '+(j+1));
+    previous[j].copy(s.quaternion)
+   }
+  }
+  assert.equal(d.index,9);
+  assert.equal(d.seek,null);
+  assert.ok(Math.abs(sheets[15].position.x+sheets[16].position.x)<.001)
+ }
+ field.dispose()
+});
+
+test('a folded pair can be dragged on the table and inspected under glass without moving its neighbours',()=>{
+ const sequence=spreadSequence(rows),{field,render,sheets}=setup(),d=lightTable(true);
+ d.enter('table',105,125,sequence);d.step(0);render(d);
+ const left=sheets[103],right=sheets[104];
+ const neighbour=sheets[105].matrixWorld.clone();
+ const x=[left.position.x,right.position.x],scale=left.scale.x;
+ d.leaf(d.selected).dx=-3.5;d.step(0);render(d);
+ for(const [i,s] of [left,right].entries())assert.ok(Math.abs(s.position.x-x[i]+scale*3.5)<.00001);
+ assert.deepEqual(sheets[105].matrixWorld.elements,neighbour.elements);
+ d.lit=true;d.flip();d.close=d.selected;d.step(0);render(d);
+ for(const s of [left,right]){
+  assert.equal(s.material.uniforms.focal.value,1);
+  assert.equal(s.material.uniforms.glass.value,1);
+  assert.equal(s.material.uniforms.defocus.value,0)
+ }
+ assert.equal(right.material.uniforms.otherHalf.value.image.n,104);
+ assert.equal(left.material.uniforms.otherHalf.value.image.n,105);
+ assert.equal(d.selected,104);assert.equal(d.count,63);
+ d.clear();d.step(0);render(d);
+ assert.equal(d.folded,false);assert.equal(d.leaf(104).x,0);
+ field.dispose()
 });
 
 test('all 125 pages occupy the front in turn with no change to the order of the book',()=>{

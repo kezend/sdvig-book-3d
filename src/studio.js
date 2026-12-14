@@ -2,7 +2,7 @@ import * as T from 'three';
 import {areaShadow,leafShadow,stitchOcclusion,studioLight,tableLight,paperLight,inkRoughness,edgeLight} from './light.js';
 import {makeBook,makeBinding} from './book.js';
 import {scatter} from './scatter.js';
-import {ease,releaseLens,shortArc,spreadFrame} from './performance.mjs';
+import {ease,releaseLens,shortArc,spreadFrame,sceneFill} from './performance.mjs';
 import {atmosphere,maskShader,beamShader,setShader,floorShader} from './atmosphere.js';
 export const sets=['Галерея','Бездна','Сканер','Красная комната'];
 export const looks=[
@@ -355,9 +355,8 @@ export function studio(el,model,invalidate=()=>{}){
    bounce.intensity=orbit?2.38:0;
    scene.background.set(orbit?0x000000:backdrop.value);
    book.group.visible=drawBlock;cut.group.visible=!!spine;binding.value=spine?1:0;
-   const narrow=innerWidth<=860&&(innerHeight>590||innerHeight>=innerWidth);
    const clean=document.body.classList.contains('clean')||show?.t!=null;
-   const fill=clean?.93:Math.max(.4,Math.min(.82,1-((narrow?251:156)+(orbit?52:0))/innerHeight));
+   const fill=clean?.93:sceneFill(innerWidth,innerHeight,orbit);
    const deskLevel=(show?.desk?.level||0)*ease(progress)*show?.weights[0]*(1-ease((show?.desk?.fan||0)+(show?.desk?.ring||0)))||0;
    plate.visible=deskLevel>.005;
    plate.material.uniforms.lit.value=show?.desk?.glass||0;
