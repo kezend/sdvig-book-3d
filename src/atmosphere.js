@@ -9,6 +9,7 @@ export const maskShader=`
  uniform float handAmount;
  uniform vec4 rig;
  uniform float beam;
+ uniform vec2 seamLight;
  float handShade(float height){
   if(handAmount<.001)return 1.;
   vec2 st=gl_FragCoord.xy/bufferSize;
@@ -24,15 +25,23 @@ export const beamShader=`
 `;
 export const setShader=`
  vec3 rimNormal=normalize(inverseTransformDirection(normal,viewMatrix));
- float grazingEdge=pow(1.-abs(dot(normal,normalize(vViewPosition))),2.1);
+ float grazingEdge=pow(max(0.,1.-abs(dot(normal,normalize(vViewPosition)))),2.1);
  float lip=smoothstep(.04,1.,dot(rimNormal,normalize(vec3(.84,.72,.24))));
  vec3 cleanLight=regular*brightness;
- vec3 studioBase=mix(outgoingLight,cleanLight,.44);
- vec3 gallery=mix(outgoingLight,cleanLight,.84)*vec3(1.,1.02,1.04);
- vec3 blackRoom=studioBase*(.69+.67*lip)+vec3(.23,.29,.36)*(grazingEdge+.095*lip);
- vec3 scan=studioBase*(.135+.46*spill+1.32*slit)+vec3(.16,.18,.21)*slit*(.2+grazingEdge);
- vec3 redRoom=studioBase*vec3(1.15,.095,.073)+vec3(.24,.006,.003)*(lip+grazingEdge);
+ vec3 studioBase=mix(outgoingLight,cleanLight,.16);
+ vec3 gallery=mix(outgoingLight,cleanLight,.43)*vec3(1.,1.014,1.027);
+ float grazingRim=grazingEdge*grazingEdge;
+ vec3 blackRoom=studioBase*(.83+.58*lip)+vec3(.08,.095,.11)*(grazingRim+.033*lip);
+ vec3 scan=studioBase*(.115+.42*spill+1.38*slit)+vec3(.14,.16,.18)*slit*(.14+grazingRim);
+ vec3 redRoom=studioBase*vec3(1.19,.084,.063)+vec3(.18,.005,.002)*(.65*lip+grazingRim);
  outgoingLight=outgoingLight*(1.-lightSum)+gallery*rig.x+blackRoom*rig.y+scan*rig.z+redRoom*rig.w;
+ // A soft strip travels along the sewn edge, picking up each stitch in
+ // sequence. Its footprint follows the binding, not the camera viewport.
+ float raking=worldSheet.y-seamLight.y+.26*(worldSheet.x+.99);
+ float strip=exp(-raking*raking*10.4);
+ float pool=exp(-raking*raking*1.72);
+ float reach=exp(-max(0.,worldSheet.x+.98)*1.13);
+ outgoingLight*=mix(vec3(1.),vec3(.28,.306,.34)+reach*vec3(1.,.959,.913)*(.71*pool+.42*strip),seamLight.x);
 `;
 export const floorShader=`
  vec3 galleryFloor=regular*ao*vec3(.805,.829,.865)*brightness;
@@ -63,6 +72,7 @@ export function atmosphere(){
  const tex=new T.CanvasTexture(mask);tex.generateMipmaps=false;tex.minFilter=T.LinearFilter;
  const rig={value:new T.Vector4(0,0,0,0)},beam={value:0},bufferSize={value:new T.Vector2()};
  const palmMask={value:tex},handAmount={value:0},target=new T.Vector4(0,0,0,0);
+ const seamLight={value:new T.Vector2()};
  let time=0,live=[],wasDemo=false,started=false;
  function resize(renderer){
   renderer.getDrawingBufferSize(bufferSize.value);
@@ -85,20 +95,20 @@ export function atmosphere(){
     if(fill){pen.closePath();pen.fill()}
     pen.stroke()
    };
-   trace([0,1,2,5,9,13,17],18,true);
+   trace([0,1,2,5,9,13,17],21,true);
    for(const i of [1,5,9,13,17]){
     trace([i,i+1,i+2],i===1?15:12);
     trace([i+2,i+3],i===17?8:10)
    }
    pen.lineWidth=35*scale;pen.beginPath();pen.moveTo(x(0),y(0));
    pen.lineTo(x(0)+(x(0)-x(9))*4,y(0)+(y(0)-y(9))*4);pen.stroke();
-   ctx.filter='blur('+(1.6+Math.max(0,1.55-scale)*6)+'px)';
+   ctx.filter='blur('+(3.6+Math.max(0,1.55-scale)*5.5)+'px)';
    ctx.drawImage(skeleton,0,0);ctx.filter='none'
   }
   tex.needsUpdate=true
  }
  return {
-  uniforms:{rig,beam,bufferSize,palmMask,handAmount},resize,
+  uniforms:{rig,beam,bufferSize,palmMask,handAmount,seamLight},resize,
   hands(sets){live=sets;draw(sets);handAmount.value=sets.length?1:0},
   light(i){
    target.set(+(i===4),+(i===5),+(i===6),+(i===7));
@@ -111,6 +121,8 @@ export function atmosphere(){
    return delta>0||rig.value.z>0
   },
   demo(f){
+   const run=Math.min(1,(f?.t||0)/7.6);
+   seamLight.value.set(f?.macro||0,-1.12+1.88*run*run*(3-2*run));
    if(!live.length&&f?.shadow){
     draw([silhouette(f.t,innerWidth/innerHeight)]);handAmount.value=f.shadow;wasDemo=true
    }else if(wasDemo){

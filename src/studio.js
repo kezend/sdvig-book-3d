@@ -115,7 +115,7 @@ export function studio(el,model,invalidate=()=>{}){
   const yarn=obj.name==='Нить';
   const cloth=obj.name==='Полотно';
   const cap=obj.name==='Титул • обложка'||obj.name==='Печать';
-  const moving=obj.name.includes('Перелистывание');
+  const moving=obj.name.includes('Перелистывание')||obj.userData.moving===true;
   const edges=obj.name==='Срез листов';
   const slips=obj.name==='Свободный край';
   const seam=obj.name==='Сгибы'||obj.name==='Край';
@@ -128,7 +128,7 @@ export function studio(el,model,invalidate=()=>{}){
     mat.bumpScale=.024;mat.roughness=.81;
   }
   const target=ground?'ground':yarn?'cotton':cloth?'case':paper?(hasBack?(moving?'turn':'leaf'):'under'):cap?'cover':seam?'fold':edges?'edges':slips?'slip':'board';
-  mat.customProgramCacheKey=()=>target;
+  mat.customProgramCacheKey=()=>obj.name==='Торец страницы'?(moving?'turnEdge':'pageEdge'):target;
   if(hasBack)mat.userData.show={value:0};
   mat.onBeforeCompile=sh=>{
    Object.assign(sh.uniforms,lightingFX.uniforms,{air,windWeight:{value:slips?obj.userData.wind:1}});
@@ -136,7 +136,7 @@ export function studio(el,model,invalidate=()=>{}){
    Object.assign(sh.uniforms,{pileHeight,stitchMap,paperTrace:trace,opacityPaper:paperThickness,turnPhase,floorTex:surf,lightTex:flux,surfaceTex:{value:(ground||cloth)?fibre.linen:fibre.pulp}, flax:flaxAmount,flatRef:ref,layerRise:lift,caseMode:binding,raySlope:sun,brightness:gain,outerColor:backdrop,turnLight:travel});
    if(hasBack){sh.uniforms.reversePrint=mat.userData.back;sh.uniforms.reverseAmount=mat.userData.show}
    sh.vertexShader='varying vec3 worldSheet;\n'+sh.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nworldSheet=(modelMatrix*vec4(transformed,1.)).xyz;');
-   if((paper&&!moving)||slips||obj.name==='Торец страницы'){
+   if(!moving&&(paper||slips||obj.name==='Торец страницы')){
     sh.vertexShader='uniform vec3 air;uniform float windWeight;\n'+sh.vertexShader.replace('#include <begin_vertex>',`
      #include <begin_vertex>
      float freeTip=smoothstep(.22,1.97,abs(position.x));
@@ -222,10 +222,20 @@ export function studio(el,model,invalidate=()=>{}){
      `]:[])
     ]),
     beamShader,ground?floorShader:setShader,
+    ...(yarn?[`
+      // Pick up the cotton fibres but keep the red in the recessed loops.
+      outgoingLight*=vec3(1.17,.89,.82);
+      outgoingLight+=vec3(.18,.059,.025)*seamLight.x*strip*(.12+pile)*loose;
+    `]:[]),
     ...(paper||cap?[`
       float film=pow(max(0.,dot(reflected,normalize(vec3(beam*.34,.26,.92)))),22.);
       outgoingLight+=rig.z*slit*film*vec3(.28,.29,.34)*(.16+.84*inkDepth);
       outgoingLight+=inkDepth*.024*windowLight*brightness*max(0.,1.-rig.z);
+    `]:[]),
+    ...(cap?[`
+      float varnish=seamLight.x*reach*strip*(.78+.42*fibre+.32*grain);
+      outgoingLight*=1.-.43*inkDepth*inkDepth*(rig.y+rig.x*.38);
+      outgoingLight+=vec3(.029,.025,.02)*varnish*(.11+.89*inkDepth);
     `]:[]),
     'outgoingLight=shoulder(outgoingLight)*handShade(worldSheet.z);',
     '#include <opaque_fragment>'
@@ -247,7 +257,10 @@ export function studio(el,model,invalidate=()=>{}){
   hands:lightingFX.hands,step:lightingFX.step,
   leafAt(x,y){
    ray.setFromCamera(new T.Vector2(2*x/innerWidth-1,1-2*y/innerHeight),camera);
-   return field?.pick(ray)
+   const hit=field?.pick(ray);
+   if(!hit)return null;
+   const center=hit.center.project(camera);
+   return {page:hit.page,scale:hit.scale,x:(1+center.x)*innerWidth/2,y:(1-center.y)*innerHeight/2}
   },
   unmount(){field?.dispose();field=null},
   maxAnisotropy:renderer.capabilities.getMaxAnisotropy(),
@@ -318,12 +331,12 @@ export function studio(el,model,invalidate=()=>{}){
    const macro=show?.macro||0;
    let {yaw,tilt,zoom,panX,panY}=o;
    const progress=show?.expanded||0,pull=ease(progress),shut=show?.shut||0;
+   if(shut>0)air.value.multiplyScalar(1-ease(shut*3));
    const spine=o.spine||shut>=.995;
-   const compression=1-.047*ease((shut-.82)/.18);
    const bodyScale=1-ease((progress-.115)/.45);
    if(book.group.visible!==(!spine&&bodyScale>0)||lastShut!==shut||bodyScale!==book.group.scale.x)renderer.shadowMap.needsUpdate=true;
    book.shut(shut);lastShut=shut;
-   book.group.scale.set(bodyScale,bodyScale,bodyScale*compression);
+   book.group.scale.setScalar(bodyScale);
    book.group.position.z=-5*(1-bodyScale);
    bounce.intensity=orbit?2.38:0;
    scene.background.set(orbit?0x000000:backdrop.value);
@@ -352,8 +365,9 @@ export function studio(el,model,invalidate=()=>{}){
     panX=blend(panX,shut?0:show.panX,pull||shut);panY=blend(panY,shut?0:show.panY,pull||shut)
    }
    if(macro>0){
-    yaw=blend(yaw,-1.09+.025*Math.sin(show.t*.61),macro);
-    tilt=blend(tilt,1.27,macro)
+    const glide=ease(show.t/7);
+    yaw=blend(yaw,-1.29+.29*glide,macro);
+    tilt=blend(tilt,1.351-.125*glide,macro)
    }
    if(shut>0){
     const height=Math.sin(Math.PI*shut);
@@ -368,9 +382,10 @@ export function studio(el,model,invalidate=()=>{}){
    const a=Math.sin(yaw),b=Math.cos(yaw),c=Math.cos(tilt),s=Math.sin(tilt);
    const target=o.spine?new T.Vector3(-.061-.931*focus,-.048-.487*focus,.087):new T.Vector3(0,-.061,.12+.47*open);
    target.lerp(new T.Vector3(-.061,-.048,.087),shut).multiplyScalar(1-pull);
-   if(macro>0)target.lerp(new T.Vector3(-.992,-.62+.043*show.t,.087),macro);
+   if(macro>0)target.lerp(new T.Vector3(-.992,-.82+1.09*ease(show.t/7.9),.087),macro);
    // A turn moves the sheet, never the camera in the studio.
-   const dist=blend(blend(d,36,pull),Math.max(.92,.51/camera.aspect),macro);
+   const lens=.81+.18*ease((show?.t||0)/7.9);
+   const dist=blend(blend(d,36,pull),Math.max(lens,.49/camera.aspect),macro);
    if(fuzz)fuzz.visible=dist/zoom<2.8;
    camera.up.set(-a*c,b*c,s);
    camera.position.set(a*s*dist,-b*s*dist,c*dist).add(target);

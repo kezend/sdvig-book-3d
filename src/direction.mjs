@@ -13,7 +13,9 @@ export function backOf(p,total,split){
 // Store offsets in page widths. Resizing the viewport cannot reorder prints
 // or rescale the amount of overlap between two sheets.
 export function lightTable(reduced=false){
- let z=0;
+ // Only distinct sheets consume a layer. Reselecting the top print is
+ // idempotent, including the pointer-down / click pair on the same print.
+ const stack=[];
  const marks=new Map();
  function leaf(p){
   if(!marks.has(p))marks.set(p,{x:0,y:0,dx:0,dy:0,order:0,lift:0,turn:0,back:false,focus:0});
@@ -28,7 +30,12 @@ export function lightTable(reduced=false){
   select(p){
    if(!p)return;
    api.selected=p;
-   const obj=leaf(p);obj.order=++z;
+   const index=stack.indexOf(p);
+   if(index!==stack.length-1||index<0){
+    if(index>=0)stack.splice(index,1);
+    stack.push(p);
+    for(let i=Math.max(0,index<0?stack.length-1:index);i<stack.length;i++)leaf(stack[i]).order=i+1
+   }
    if(api.close)api.close=p
   },
   flip(){
@@ -40,7 +47,7 @@ export function lightTable(reduced=false){
    for(const a of marks.values()){a.dx=a.dy=0;a.back=false}
   },
   leave(){api.active=false;api.lit=false;api.held=api.hover=api.close=0},
-  reset(){marks.clear();z=0;Object.assign(api,rest)},
+  reset(){marks.clear();stack.length=0;Object.assign(api,rest)},
   step(ms){
    let changed=false;
    const follow=(o,key,to,period)=>{
@@ -52,12 +59,15 @@ export function lightTable(reduced=false){
    follow(api,'level',+api.active,135);
    follow(api,'glass',+api.lit,120);
    if(api.hover)leaf(api.hover);
+   // Finish lowering a previous proof before another crosses the centre.
+   // Reevaluate the destination every frame so repeated arrows coalesce.
+   const lowering=api.close&&[...marks].some(([p,a])=>p!==api.close&&a.focus>.012);
    for(const [p,a] of marks){
     follow(a,'x',a.dx,p===api.held?23:110);
     follow(a,'y',a.dy,p===api.held?23:110);
     follow(a,'turn',+a.back,126);
-    follow(a,'focus',+(api.close===p),108);
-    follow(a,'lift',p===api.held?1:p===api.hover&&!api.close?.68:p===api.selected?.19:0,96)
+    follow(a,'focus',+(!lowering&&api.close===p),api.close!==p&&api.close?49:108);
+    follow(a,'lift',p===api.held?1:p===(api.held||api.hover)&&!api.close?.68:p===api.selected?.19:0,96)
    }
    return changed
   }
@@ -77,7 +87,7 @@ export function score(t,p){
    marks:new Map([[p,{x:0,y:0,order:2,turn:0,lift:focus,focus}]]),hover:0};
  return {
    t,weights:[archive,tunnel,Math.max(0,1-tunnel-archive)],clock:t,
-   expanded:ramp(15,18.55)*(1-ramp(34,36.98)),travel:Math.max(0,t-21.7)*1.47,
+   expanded:ramp(15,18.55)*(1-ramp(34,36.98)),travel:Math.max(0,Math.min(t,26.9)-21.7)*1.47,
    shut:1-ramp(11.25,14.55)+ramp(37,39.02),
    dark:1-ramp(.14,2.25)+ramp(39.15,40),
    macro:1-ramp(4.55,9.95),shadow:ramp(9.7,10.7)*(1-ramp(12,13.85)),

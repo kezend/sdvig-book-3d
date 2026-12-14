@@ -280,6 +280,7 @@ export function makeBook(model,compact=false) {
     const m=new T.MeshStandardMaterial({color:0xfffbef,roughness:.84,side:T.DoubleSide});
     const border=mesh(group,'Торец страницы',g,m,false);
     border.userData.board=leaf.s;
+    border.userData.moving=leaf===fly;
     const back=leaf.verso.geometry;
     back.setAttribute('position',leaf.geo.attributes.position.clone().setUsage(T.DynamicDrawUsage));
     leaf.rim=border;
@@ -455,6 +456,7 @@ export function makeBook(model,compact=false) {
 
   let prev={};
   function update(o) {
+    if(compression)pressBlock(0);
     if(o.cover)bindMap(title,o.cover);
     const nextF=clamp(o.fraction),nextOpen=clamp(o.open),nextBend=clamp(o.curve);
     const rebuild=f!==nextF||prev.open!==nextOpen||bend!==nextBend;
@@ -517,18 +519,63 @@ export function makeBook(model,compact=false) {
     out.set(zL[middle]-airL[middle],zR[middle]-airR[middle]);
   }
   // Fold the complete left stack about the centre of the sewn block.
-  // Use temporary matrices so even a dog-ear and a raised cover survive
-  // a performance. The exact closed model takes over at the last frame.
+  // Capture the uncompressed profile once, including creases. The boards
+  // close around a fixed thickness, divided between the two piles according
+  // to the current spread. Evaluating from that profile makes seeking safe.
+  let compression=0;
+  const surfaces=[];
+  function prepareBlock(){
+    const add=(g,s,depth=0,edge=false,page=null)=>{
+      const positions=g.attributes.position.array;
+      const rows=edge?g.drawRange.count/(6*(blockRow-1))+1:M+1;
+      const width=edge?blockRow:N+1;
+      const original=positions.slice(0,rows*width*3);
+      const target=new Float32Array(original.length);
+      const pile=.005+.095*(s<0?f:1-f);
+      for(let k=0;k<rows*width;k++){
+        const i=k*3,j=edge?blockPath[k%blockRow]*3:i;
+        const level=edge?Math.floor(k/width)/(rows-1):1;
+        const thick=(pile-depth)*level;
+        const x=R.p[j]+.082+(edge?.003*sin(5.2*level*rows)*(1-level):0);
+        target[i]=s*(x*C-thick*S);
+        target[i+1]=R.p[j+1];
+        target[i+2]=base+x*S+thick*C;
+      }
+      surfaces.push({g,s,original,target,width,rows,page})
+    };
+    for(const {g,s} of edges)add(g,s,0,true);
+    for(const {g,s,slip,lift} of slips)if(slip.visible)add(g,s,.0027-.001*lift);
+    for(const p of [left,right,underL,underR])if(p.face.visible)add(p.geo,p.s,p.verso?0:.0035,false,p);
+  }
+  function pressBlock(amount){
+    if(compression===amount)return;
+    if(!compression)prepareBlock();
+    compression=amount;
+    for(const {g,s,original,target,width,rows,page} of surfaces){
+      const p=g.attributes.position.array;
+      if(!amount)p.set(original);
+      else for(let j=0;j<original.length;j++)p[j]=original[j]+(target[j]-original[j])*amount;
+      changed(g,width,rows,s);
+      if(page?.verso)page.thicken()
+    }
+    if(!amount)surfaces.length=0
+  }
   const hinges3D=[new T.Matrix4(),new T.Matrix4()],pivot=new T.Matrix4();
   let hinged=false;
   function shut(t){
     if(!t&&!hinged)return;
     hinged=t>0;
-    const z=.0875;
+    const z=.0873;
+    const q=clamp((t-.05)/.78);
+    pressBlock(q*q*(3-2*q));
     for(let i=0;i<2;i++){
-      const m=hinges3D[i].makeRotationY((i?angle:PI-angle)*t);
-      m.premultiply(pivot.makeTranslation(-1.07*t,0,z));
-      m.multiply(pivot.makeTranslation(0,0,-z))
+      // Remove each board's opening angle about the pastedown first.
+      // Then pivot the front cover around the centre of the text block.
+      const m=hinges3D[i].makeTranslation(-1.0695*t,0,z);
+      m.multiply(pivot.makeRotationY(i?0:PI*t));
+      m.multiply(pivot.makeTranslation(0,0,base-z));
+      m.multiply(pivot.makeRotationY((i?1:-1)*angle*t));
+      m.multiply(pivot.makeTranslation(0,0,-base))
     }
     for(const obj of group.children){
       obj.updateMatrix();
@@ -536,7 +583,11 @@ export function makeBook(model,compact=false) {
       if(hinged){
         const side=obj.userData.board;
         if(side)obj.matrix.premultiply(hinges3D[side>0?1:0]);
-        else obj.matrix.elements[12]-=.993*t
+        else{
+          obj.matrix.elements[12]-=.989*t;
+          obj.matrix.elements[0]*=1-.91*compression;
+          obj.matrix.elements[14]+=.02*compression
+        }
       }
     }
   }

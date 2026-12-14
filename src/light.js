@@ -175,7 +175,7 @@ export const paperLight=`
  float keyLevel=smoothstep(.035,.69,dot(regular,vec3(.23,.65,.12))+.20*inkDepth);
  vec3 gleam=incoming*brightness*(.014+.028*inkDepth)*grazing*keyLevel;
  gleam+=brightness*(.025+flax*.018)*windowLight*vec3(1.,.966,.88)*(1.-.68*inkDepth);
- outgoingLight+=gleam+incoming*.046*fibreSheen;
+ outgoingLight+=gleam+incoming*.03*fibreSheen*(1.-.72*inkDepth);
  float hinge=abs(worldSheet.x);
  float gutter=exp(-hinge*10.4)*(1.-caseMode);
  float ridge=exp(-pow(abs(hinge-.155)*7.5,2.))*(1.-caseMode);
@@ -191,7 +191,7 @@ export const paperLight=`
  float fibre=texture2D(surfaceTex,vec2(uvF.x*1.94+uvF.y*.42,uvF.y*.49)).r-.5;
  float grainMix=grain*.47+fibre*.19*detail+coarse*.135;
  outgoingLight*=1.+grainMix*(1.-.36*inkDepth)+speck*(.009+.025*detail);
- outgoingLight+=vec3(.008,.006,.003)*fibreSheen*detail;
+ outgoingLight+=vec3(.006,.004,.002)*fibreSheen*detail;
 `;
 
 export const edgeLight=`
