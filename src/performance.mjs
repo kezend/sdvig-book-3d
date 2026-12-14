@@ -9,19 +9,20 @@ export function ease(x){
 }
 export function timeline(reduced=false){
  let target='wave',clock=0,travel=0,expanded=0,closing=0,goal='book',moving=!reduced;
- let mix=1,weights=[0,0,1],from=weights;
+ let mix=1,weights=[0,0,1],from=weights,frozen=false;
  return {
   get target(){return target},
   get goal(){return goal},
   get moving(){return moving},
   get active(){return goal==='out'||expanded>0},
   get finale(){return goal==='closed'||closing>0},
-  get running(){return goal==='closed'?closing<1:goal==='out'?
+  get running(){return frozen?false:goal==='closed'?closing<1:goal==='out'?
    closing>0||expanded<1||mix<1||moving:expanded>0||closing>0},
-  pause(){moving=!moving},
+  pause(){moving=!moving;frozen=!moving&&goal==='out'},
   show(key){
    const index=formations.indexOf(key);
    if(index===-1)return;
+   frozen=false;
    if(key!==target){
     from=weights.slice();mix=expanded>0&&!reduced?0:1;target=key;
     if(mix===1)weights=formations.map(name=>Number(name===key))
@@ -31,14 +32,16 @@ export function timeline(reduced=false){
    if(reduced){expanded=1;closing=0}
   },
   gather(close=false){
+   frozen=false;
    goal=close?'closed':'book';
    if(reduced){expanded=0;closing=close?1:0}
   },
   reset(){
-   expanded=closing=clock=travel=0;goal='book';mix=1;
+   expanded=closing=clock=travel=0;goal='book';mix=1;frozen=false;
    weights=formations.map(name=>Number(name===target))
   },
   tick(ms){
+   if(frozen)ms=0;
    if(goal!=='closed'&&closing>0)closing=clamp01(closing-ms/1380);
    else if(goal!=='out'&&expanded>0)expanded=clamp01(expanded-ms/1760);
    else if(goal==='closed')closing=clamp01(closing+ms/closeTime);

@@ -4,6 +4,24 @@ import {leftSlot,folioAt} from './pdf-layout.mjs';
 export const deskViews=['table','glass'];
 export const isDesk=key=>deskViews.includes(key);
 export const specialView=key=>isDesk(key)||key==='show';
+// In a close-up the lens first needs to clear the cover's sweep. At the
+// other end, wait for the physical cover before moving in to the thread.
+export function bindingCamera(from,to,time){
+ const t=clamp01(time);
+ const a=from.seam*.38,b=1-to.seam*.38;
+ const q=ease((t-a)/(b-a)),focus=from.seam>0?1-ease(t/Math.max(.001,a)):ease((t-b)/Math.max(.001,1-b));
+ const seam=from.seam>0?from.seam*focus:to.seam*focus;
+ const middle={zoom:1.03,yaw:-.61,tilt:.67,panX:0,panY:0};
+ const frame={shut:from.shut+(to.shut-from.shut)*q,seam};
+ for(const name in middle){
+  const start=from.seam?middle[name]:from[name],end=to.seam?middle[name]:to[name];
+  const rawDelta=end-start;
+  const delta=name==='yaw'||name==='tilt'?Math.atan2(Math.sin(rawDelta),Math.cos(rawDelta)):rawDelta;
+  const body=start+delta*q;
+  frame[name]=body+((from.seam?from:to)[name]-body)*focus
+ }
+ return t===0?{...from}:t===1?{...to}:frame
+}
 export function backOf(p,total,split){
  if(p<1||p>total)return 0;
  const l=leftSlot(split,p),n=folioAt(split,folioAt(split,l)===p?l-1:l+2);

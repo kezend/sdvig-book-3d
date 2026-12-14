@@ -330,18 +330,20 @@ export function studio(el,model,invalidate=()=>{}){
    air.value.set(...(o.wind||[0,0,0]));
    const macro=show?.macro||0;
    let {yaw,tilt,zoom,panX,panY}=o;
-   const progress=show?.expanded||0,pull=ease(progress),shut=show?.shut||0;
+   const progress=show?.expanded||0,pull=ease(progress);
+   const transition=o.bindingTravel,shut=transition?.shut??show?.shut??0;
    if(shut>0)air.value.multiplyScalar(1-ease(shut*3));
-   const spine=o.spine||shut>=.995;
+   const spine=(!transition&&o.spine)||shut>=.999;
    const bodyScale=1-ease((progress-.115)/.45);
-   if(book.group.visible!==(!spine&&bodyScale>0)||lastShut!==shut||bodyScale!==book.group.scale.x)renderer.shadowMap.needsUpdate=true;
+   const drawBlock=!spine&&bodyScale>.044;
+   if(book.group.visible!==drawBlock||lastShut!==shut||bodyScale!==book.group.scale.x)renderer.shadowMap.needsUpdate=true;
    book.shut(shut);lastShut=shut;
    book.group.scale.setScalar(bodyScale);
    book.group.position.z=-5*(1-bodyScale);
    bounce.intensity=orbit?2.38:0;
    scene.background.set(orbit?0x000000:backdrop.value);
-   book.group.visible=!spine&&bodyScale>0;cut.group.visible=!!spine;binding.value=spine?1:0;
-   const narrow=innerWidth<=860&&innerHeight>590;
+   book.group.visible=drawBlock;cut.group.visible=!!spine;binding.value=spine?1:0;
+   const narrow=innerWidth<=860&&(innerHeight>590||innerHeight>=innerWidth);
    const clean=document.body.classList.contains('clean')||show?.t!=null;
    const fill=clean?.93:Math.max(.4,Math.min(.82,1-((narrow?251:156)+(orbit?52:0))/innerHeight));
    const deskLevel=(show?.desk?.level||0)*ease(progress)*show?.weights[0]||0;
@@ -352,13 +354,15 @@ export function studio(el,model,invalidate=()=>{}){
     field.group.visible=progress>0;
     if(progress)field.update(show,camera.aspect,clean?.96:fill,currentLight,gain.value)
    }
-   const focus=o.spine?view.seam:0,top=o.spine?view.top:0;
+   const bound=transition?shut:+!!o.spine;
+   const focus=transition?.seam??(o.spine?view.seam:0),top=transition?0:o.spine?view.top:0;
    const baseHeight=Math.max((2.29+.76*top)/fill,(3.98-1.62*top)/camera.aspect);
-   const size=o.spine?T.MathUtils.lerp(orbit?Math.max(3.52/fill,3.84/camera.aspect):baseHeight,Math.max(.76/fill,1.34/camera.aspect),focus):
-    Math.max((orbit?3.99:3.71)/fill,(orbit?(camera.aspect<1?5.61:5.06):camera.aspect<1?5.22:4.69)/camera.aspect);
    const blend=T.MathUtils.lerp;
-   const d=blend(size,Math.max(3.56/fill,3.8/camera.aspect),shut)/(2*Math.tan(camera.fov*Math.PI/360));
-   if(pull||shut){
+   const closedHeight=blend(orbit?Math.max(3.52/fill,3.84/camera.aspect):baseHeight,Math.max(.76/fill,1.34/camera.aspect),focus);
+   const spreadHeight=Math.max((orbit?3.99:3.71)/fill,(orbit?(camera.aspect<1?5.61:5.06):camera.aspect<1?5.22:4.69)/camera.aspect);
+   const size=blend(spreadHeight,closedHeight,bound);
+   const d=blend(size,Math.max(3.56/fill,3.8/camera.aspect),transition?0:shut)/(2*Math.tan(camera.fov*Math.PI/360));
+   if(!transition&&(pull||shut)){
     const towards=(a,b)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*(pull||shut);
     yaw=towards(yaw,shut?-.61:0);tilt=towards(tilt,shut?.67:0);
     zoom=blend(zoom,shut?1.05:show.zoom,pull||shut);
@@ -380,8 +384,9 @@ export function studio(el,model,invalidate=()=>{}){
     yaw*=1-ease((progress-.08)/.41)
    }
    const a=Math.sin(yaw),b=Math.cos(yaw),c=Math.cos(tilt),s=Math.sin(tilt);
-   const target=o.spine?new T.Vector3(-.061-.931*focus,-.048-.487*focus,.087):new T.Vector3(0,-.061,.12+.47*open);
-   target.lerp(new T.Vector3(-.061,-.048,.087),shut).multiplyScalar(1-pull);
+   const target=new T.Vector3(0,-.061,.12+.47*open);
+   target.lerp(new T.Vector3(-.061-.931*focus,-.048-.487*focus,.087),bound);
+   if(!transition)target.lerp(new T.Vector3(-.061,-.048,.087),shut).multiplyScalar(1-pull);
    if(macro>0)target.lerp(new T.Vector3(-.992,-.82+1.09*ease(show.t/7.9),.087),macro);
    // A turn moves the sheet, never the camera in the studio.
    const lens=.81+.18*ease((show?.t||0)/7.9);

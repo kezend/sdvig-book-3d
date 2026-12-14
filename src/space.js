@@ -4,7 +4,7 @@ import {paperMotion,paperGesture,pullProgress,commitPull,wheelTurns,dogear} from
 import {flatplan} from './plan.js';
 import * as T from 'three';
 import {studio,looks,sets} from './studio.js';
-import {backOf,isDesk,specialView,lightTable,pinchPose,score,cues} from './direction.mjs';
+import {backOf,isDesk,specialView,lightTable,pinchPose,score,cues,bindingCamera} from './direction.mjs';
 import {foley} from './foley.mjs';
 import {formations,timeline,ease} from './performance.mjs';
 import {proofSet} from './proofs.js';
@@ -73,6 +73,7 @@ function spin(on){
 }
 function flightPose(key,animate=false){
  const previous=caseInAir();
+ const start=dolly?.binding||{shut:+previous,seam:previous?view.seam:0,panX,panY,yaw,tilt,zoom};
  angleKey=key;spin(false);dolly=null;rotateMode=false;cameraButtons();
  const target={
   spread:{yaw:-.32,tilt:.62,zoom:1.08},
@@ -82,7 +83,10 @@ function flightPose(key,animate=false){
  }[key];
  const end={...target,panX:0,panY:0};
  select('[data-flight]','flight',key);
- if(animate&&previous===caseInAir()&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+ if(animate&&!reduced&&start.shut!==+caseInAir()){
+  const to={...end,shut:+caseInAir(),seam:target.seam||0};
+  dolly={ms:0,duration:1080+580*(start.seam+to.seam),from:start,to,binding:start}
+ }else if(animate&&!reduced){
   const delta=end.yaw-yaw;
   dolly={ms:0,duration:660,from:{...view,panX,panY,yaw:end.yaw-Math.atan2(Math.sin(delta),Math.cos(delta)),tilt,zoom},to:end};
  }else{
@@ -132,7 +136,7 @@ function showUI(){
  document.body.classList.toggle('performing',active);
  document.body.classList.toggle('ending',ending);
  $('formations').hidden=!active;
- $('showplay').hidden=!active||desk.active;
+ $('showplay').hidden=!active||desk.active||!!returning;
  deskUI();
  $('motion').disabled=!!requestedForm||show.goal!=='out';
  if(requestedForm)$('motion').textContent=(reel?.count||0)+' / '+total;
@@ -167,21 +171,23 @@ function mountProofs(){
  });
  return job.ready
 }
-function prepareStage(){
+function prepareStage(unbind=false){
  if(!space||!physical()||busy||playing||plan.active()||!$('import').hidden)return false;
  if(paused)hands.resume();
  auto(false);cancelDrag();closePanel('tweak');closePanel('help');
  if(mode!=='orbit')setMode('orbit');
  settleCamera();spin(false);
- if(caseInAir())flightPose('spread');
+ if(caseInAir())flightPose('spread',unbind);
  helptext('');rotateMode=false;cameraButtons();return true
 }
 async function scatterInto(key=show.target){
  if(film)return;
  cancelOpen();
- if(!prepareStage())return;
+ if(!prepareStage(true))return;
  desk.leave();grip=null;returning=deskView=null;
- requestedForm=key;frameReset();showUI();
+ requestedForm=key;
+ if(show.active)frameMove(neutralFrame);else frameReset();
+ showUI();
  const mounted=await mountProofs();
  if(requestedForm!==key||mode!=='orbit')return;
  requestedForm=null;
@@ -191,7 +197,7 @@ async function scatterInto(key=show.target){
    helptext('Потяни лист, чтобы сдвинуть · клик приближает · F переворачивает');
    show.show('archive')
   }else show.show(key);
-  audio.play('sweep',-.18);
+  if(dolly?.binding)dolly.release=true;else audio.play('sweep',-.18);
  }
  else notify('Не удалось загрузить страницы. Повтори разлёт.');
  frame=show.tick(0);showUI();recordRoute(true)
@@ -221,6 +227,7 @@ function adjacentForm(direction){
 }
 function advanceShow(dt){
  frameAdvance(dt);
+ if(dolly?.binding)return;
  if(desk.step(dt))dirty=true;
  if(desk.active&&frame.expanded===1&&frame.weights[0]===1)return;
  if(!show.running)return;
@@ -517,12 +524,16 @@ function sync(){
  const a=first(page),t=playing;
  const l=t?t.left:a,r=t?t.right:a+1;
  const ink=slot=>map(folio(slot));
- const fl=foldOf(folio(l)),fr=foldOf(folio(r)),ft=foldOf(folio(t?.from));
+ const fl=foldOf(folio(l)),fr=foldOf(folio(r));
+ // At the binding the turning corner has straightened. The new face
+ // should recover its own crease, never the previous side's dog-ear.
+ const ft=foldOf(folio(t&&(t.pos<.5?t.front:t.back)));
+ const leftFree=t?ease((1-t.pos)/.28):1,rightFree=t?ease(t.pos/.28):1;
  const fraction=p=>clamp((first(p)-(split===true?1:0))/(split?.slots?.length||2*Math.ceil(total/2)),0,1);
  space.update({cover:map(1),binding:mode==='spine'||caseInAir(),
   left:ink(l),right:ink(r),front:ink(t?.front),back:ink(t?.back),leftUnder:ink(l-2),rightUnder:ink(r+2),leftBack:ink(l-1),rightBack:ink(r+1),
   direction:t?.dir,turn:t?t.pos:null,turnFold:ft.amount,turnUpper:ft.upper,
-  foldL:fl.amount,foldR:fr.amount,upperL:fl.upper,upperR:fr.upper,
+  foldL:fl.amount*leftFree,foldR:fr.amount*rightFree,upperL:fl.upper,upperR:fr.upper,
   grip:t?.grip,translucency:amount('translucency'),open:amount('open'),curve:amount('curve'),flexLeaf:amount('flexLeaf'),
   fraction:t?lerp(fraction(page),fraction(t.target),t.progress):fraction(page)
  });
@@ -571,7 +582,8 @@ function transform(){
  if(physical()){
   const performanceFrame=mode==='orbit'&&(film||inShow())?{...frame,...framing,desk:returning||desk,anchor:returning?.selected,hd:map,...film?.frame,
     page:folio(first(page))||page-1,flex:amount('flexLeaf'),hinge:.47*amount('open')}:null;
-  space.render({yaw,tilt,zoom,panX,panY,wind,open:amount('open'),orbit:mode==='orbit',spine:mode==='spine'||caseInAir(),view,show:performanceFrame});return
+  space.render({yaw,tilt,zoom,panX,panY,wind,open:amount('open'),orbit:mode==='orbit',spine:mode==='spine'||caseInAir(),
+   bindingTravel:mode==='orbit'&&!film?dolly?.binding:null,view,show:performanceFrame});return
  }
  if(mode==='read'){
   const w=$('flat').firstElementChild,ratio=ids(page).filter(valid).length===1?5/7:10/7;
@@ -643,6 +655,7 @@ function settleCamera(){
   if(mode==='spine'||caseInAir())view={...dolly.to};
   ({yaw,tilt,panX,panY,zoom}=dolly.to);
   $('zoom').textContent=Math.round(zoom*100)+'%';
+  dolly=null;
   transform()
  }
  dolly=null
@@ -672,7 +685,7 @@ function shade(i,reframe=true){
 function makeTurn(target,held=false){
  const old=first(page),to=first(target),a=Math.min(old,to),b=Math.max(old,to),dir=to>old?1:-1;
  audio.play('lift',dir*.53);
- return {front:a+1,back:b,from:dir===1?a+1:b,left:a,right:b+1,dir,pos:dir===1?0:1,
+ return {front:a+1,back:b,left:a,right:b+1,dir,pos:dir===1?0:1,
   progress:0,start:0,finish:1,target,ms:0,duration:1080,grip:.18,held}
 }
 function positionTurn(a,progress){
@@ -715,7 +728,7 @@ function turn(d,manual=true){
  if(show.finale)return;
  if(mode==='shot'){shade(look+d);recordRoute();return}
  if(mode==='spine'){openFromCover();return}
- if(caseInAir()){flightPose('spread');recordRoute();return}
+ if(caseInAir()){flightPose('spread',true);recordRoute();return}
  if(manual)auto(false);
  if(valid(next(d)))go(next(d));else if(!manual)auto(false)
 }
@@ -788,10 +801,13 @@ function tick(now){
   if(drag?.pending)pullSheet(drag);
   if(dolly){
    const a=dolly;a.ms+=dt;const m=clamp(a.ms/(a.duration||660),0,1),q=m*m*(3-2*m);
-   const currentView=mode==='spine'||caseInAir()?view:{};
-   for(const key of Object.keys(a.to))currentView[key]=lerp(a.from[key],a.to[key],q);
+   const currentView=a.binding?bindingCamera(a.from,a.to,m):mode==='spine'||caseInAir()?view:{};
+   if(a.binding){
+    a.binding=currentView;
+    view={...currentView,top:0}
+   }else for(const key of Object.keys(a.to))currentView[key]=lerp(a.from[key],a.to[key],q);
    ({yaw,tilt,panX,panY,zoom}=currentView);$('zoom').textContent=Math.round(100*zoom)+'%';
-   dirty=true;if(m===1)dolly=null
+   dirty=true;if(m===1){if(a.release)audio.play('sweep',-.18);dolly=null}
   }
   if(playing){
    const a=playing;
@@ -1373,10 +1389,11 @@ window.addEventListener('keydown',e=>{if($('movie').open||$('linkSheet').open||r
   else Object.keys(panels).forEach(closePanel);
   return
  }
- if((e.key===' '&&e.target?.tagName==='BUTTON'&&!inShow())||e.target?.tagName==='INPUT'||!$('thumbs').hidden||e.ctrlKey||e.metaKey||e.altKey)return;
+ if((e.key===' '&&e.target?.tagName==='BUTTON'&&!inShow())||['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)||e.target?.isContentEditable||!$('thumbs').hidden||e.ctrlKey||e.metaKey||e.altKey)return;
  const k=e.key.toLowerCase();
  if(desk.active&&['f','а','enter',' '].includes(k)){
   e.preventDefault();
+  if(e.repeat)return;
   if(k==='enter')openPrint();else if(k===' ')inspectPrint();else flipPrint();
   return
  }

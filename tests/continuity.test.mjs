@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import * as T from 'three';
-import {score,backOf,lightTable} from '../src/direction.mjs';
+import {timeline} from '../src/performance.mjs';
+import {score,backOf,lightTable,bindingCamera} from '../src/direction.mjs';
 import {makeBook,makeBinding} from '../src/book.js';
 import {planRows} from '../src/routes.mjs';
 import {scatter} from '../src/scatter.js';
@@ -118,4 +119,33 @@ test('the portrait release never changes the direction of rotation in a single f
   }
  }
  field.dispose()
+});
+
+test('pausing during release or a change of formation freezes the geometry until the next command',()=>{
+ const s=timeline();
+ s.show('wave');s.tick(710);s.pause();
+ const opening=s.tick(0);assert.equal(s.running,false);
+ assert.deepEqual(s.tick(500),opening);
+ s.pause();s.tick(2100);s.show('tunnel');s.tick(640);s.pause();
+ const mid=s.tick(0);
+ assert.deepEqual(s.tick(1030),mid);
+ s.gather();assert.equal(s.tick(1900).expanded,0)
+});
+
+test('the manual seam shot clears the cover in either direction without jumping scale',()=>{
+ const spread={shut:0,seam:0,yaw:-.32,tilt:.62,zoom:1.08,panX:0,panY:0};
+ const close={shut:1,seam:1,yaw:-1.016,tilt:1.286,zoom:1.76,panX:0,panY:0};
+ for(const [a,b] of [[spread,close],[close,spread]]){
+  let prev=a;
+  assert.deepEqual(bindingCamera(a,b,0),a);
+  for(let i=1;i<=180;i++){
+   const x=bindingCamera(a,b,i/180);
+   assert.ok(Object.values(x).every(Number.isFinite));
+   assert.ok(x.seam<.00001||x.shut===1);
+   assert.ok(Math.abs(x.zoom-prev.zoom)<.024);
+   assert.ok(Math.abs(x.shut-prev.shut)<.02);
+   prev=x
+  }
+  assert.deepEqual(prev,b)
+ }
 });

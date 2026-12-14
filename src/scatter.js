@@ -197,7 +197,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
   group.rotation.set(rx*pull,ry*pull,0,'YXZ');
   const portrait=aspect<.88;
   // Fit the whole envelope of the moving ribbon, not just its first pose.
-  const fit=portrait?min(fill*.6,aspect*.88):min(1.36,fill*1.34,aspect*.536);
+  const fit=portrait?min(fill*.695,aspect*.88):min(1.28,fill*1.32,aspect*.536);
   const lane=min(1,aspect/.95);
   // Withdraw the camera from the helix first. Only then let nearby
   // sheets drift towards its optical axis. Keep the start at folio 1
@@ -285,11 +285,11 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[]}={}){
    }
    const flutter=sin(i*.145+4.4*lift);
    sheet.position.set(
-    mix(side,placed.x,lift)+swish*(side*.92+.28*flutter),
+    mix(side,placed.x,lift)+swish*(side*(portrait?.31:.92)+.24*flutter),
     placed.y*lift+swish*.69*sin(i*.112+lift*2),
     mix(.084+.025*(1-distance),placed.z,lift)+swish*(.93+.49*flutter)
    );
-   sheet.scale.setScalar(mix(.984,size,lift));
+   sheet.scale.setScalar(mix(.984,size,lift)*(1-(portrait?.21:.07)*swish));
    sheet.quaternion.setFromEuler(euler.set(0,-side*(frame.hinge||0)*(1-lift),0)).multiply(tmp);
    if(swish)sheet.rotateY(swish*(-side*.62+.17*flutter));
    m.curl.value=(.13*archive+.33*tunnel+.21*wave+.082*sin(i*.17+1.45*t))*lift+swish*side*.56*flex;
