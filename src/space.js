@@ -591,6 +591,26 @@ on('pause40',()=>{
 });
 on('prevCue',()=>stepCue(-1));on('nextCue',()=>stepCue(1));
 $('clock40').oninput=()=>{if(film&&!film.loading)renderCue(val('clock40'))};
+// The demo has an open sewn spine. User files start without stitching.
+let demoSewn=new URLSearchParams(location.search).get('thread')!=='0',sewn=demoSewn;
+function setSewing(value){
+ sewn=!!value;
+ select('[data-sewing]','sewing',+sewn);
+ for(const button of all('[data-flight="seam"],[data-closeup="seam"]'))button.textContent=sewn?'Шов':'Корешок';
+ document.querySelector('[data-closeup="macro"]').title=sewn?'Рассмотреть нить и сгибы':'Рассмотреть сгибы';
+ // These photographs and the pre-rendered short film show the actual
+ // stitched demo, so only offer them when that edition is on screen.
+ for(const a of all('[data-mode="shot"]'))a.hidden=!!source||!sewn;
+ space?.sewing(sewn);dirty=true;
+}
+all('[data-sewing]').forEach(button=>button.onclick=()=>{
+ setSewing(button.dataset.sewing==='1');
+ if(source)return;
+ demoSewn=sewn;
+ const url=new URL(location.href);
+ url.searchParams.set('thread',sewn?'1':'0');
+ history.replaceState(history.state,'',url)
+});
 function restorePaper(){
  try{
   const saved=localStorage.getItem('sdvig-paper-v2');
@@ -896,6 +916,7 @@ function setMode(k,exact=false,top=false){
  dolly=null;
  if(!space&&k==='spine'){k='shot';look=4}
  if(!space&&(k==='studio'||k==='orbit'))k='read';
+ if(k==='shot'&&(source||!sewn))k='read';
  if(!exact&&space&&k==='shot'&&mode==='spine')look=focusKey==='seam'?4:5;
  if(!exact&&k==='shot'&&look===1&&page>=116&&page<118&&!source)look=6;
  if(playing){if(!playing.held&&playing.finish!==0)page=playing.target;playing=null}
@@ -905,7 +926,7 @@ function setMode(k,exact=false,top=false){
  all('#modes a').forEach(a=>a.classList.toggle('on',a.dataset.mode===k));
  $('stage').hidden=!physical();$('flat').hidden=k!=='read';$('shot').hidden=$('snap').hidden=k!=='shot';
  if(k==='shot'){auto(false);closePanel('tweak');helptext('Студийные рендеры · меняй свет стрелками или кнопками слева')}
- else if(k==='spine'){auto(false);closePanel('tweak');helptext('Открытый корешок · выбери «Шов» или поверни книгу мышью')}
+ else if(k==='spine'){auto(false);closePanel('tweak');helptext(sewn?'Открытый корешок · выбери «Шов» или поверни книгу мышью':'Поверни книгу мышью или рассмотри корешок в макро')}
  else if(k==='orbit')helptext('Разлёт · X     /     Финал · C     /     Скрыть меню · H');
  else if(k==='read')helptext('Двойной клик приближает страницу · тяни, чтобы сдвинуть');
  else helptext('Листай по странице · вращай за фон · тяни уголок по диагонали');
@@ -1055,7 +1076,7 @@ for(const id of ['open','curve','flexLeaf','translucency','exposure','fold','int
  }
 }
 on('unfold',()=>{relax=null;dogears.delete(folio(first(page)));dogears.delete(folio(first(page)+1));reflectCorner();sync()});
-on('reset',()=>{for(const [id,value] of Object.entries(defaults))range(id,value);rememberPaper();shade(look);sync()});
+on('reset',()=>{setSewing(!source&&demoSewn);for(const [id,value] of Object.entries(defaults))range(id,value);rememberPaper();shade(look);sync()});
 on('zoom',()=>{resetCamera()});on('plus',()=>zoomTo(zoom*1.24));on('minus',()=>zoomTo(zoom/1.24));
 on('prev',()=>turn(-1));on('next',()=>turn(1));on('play',()=>{if(paused)hands.resume();auto(!autoplay);if(autoplay&&!valid(next(1)))go(1,false)});
 function clean(){document.body.classList.toggle('clean');dirty=true}
@@ -1127,7 +1148,7 @@ async function engine(){
  if(space||unavailable)return;
  if(!enginePromise)enginePromise=(async()=>{
   try{
-   space=studio($('stage'),await geometry(),()=>{dirty=true});
+   space=studio($('stage'),await geometry(),()=>{dirty=true});space.sewing(sewn);
    for(const [n,r] of store)if(r.image&&!r.map)texture(r,n);
    $('stage').firstElementChild.addEventListener('webglcontextlost',e=>{e.preventDefault();unavailable=true;fallback()});
   }catch(error){console.warn(error);unavailable=true}
@@ -1135,6 +1156,7 @@ async function engine(){
  await enginePromise;
 }
 async function navigate(s,replace=false,fromURL=false){
+ if(s.mode==='shot'&&(source||!sewn))s={...s,mode:'read'};
  resetShow();
  const task=++routeRun;
  const needed=s.mode==='plan'?0:(s.page||1);
@@ -1229,7 +1251,7 @@ async function importFile(f){
 }
 async function replaceSource(doc,sp){
  resetShow(true);
- const prior={source,split,total,page,store:new Map(store),mode},rev=++revision;
+ const prior={source,split,total,page,store:new Map(store),mode,sewn},rev=++revision;
  request++;cacheTask++;busy=true;playing=null;auto(false);
  source=doc;split=sp;total=doc?(sp?.total??(sp==='mixed'?doc.count*2-1:doc.count*(sp?2:1))):pages.length;page=doc?1:114;
  store.clear();$('loading').hidden=false;
@@ -1237,13 +1259,13 @@ async function replaceSource(doc,sp){
   for(const p of new Set([1,folio(first(page)),folio(first(page)+1)]))await loadPage(p);
   if(rev!==revision)return;
   prior.store.forEach(v=>v.map?.dispose());prior.source?.close().catch(()=>{});
-  dogears.clear();busy=false;
+  dogears.clear();busy=false;setSewing(!doc&&demoSewn);
   if(mode==='shot'||!space&&physical())mode=space?'studio':'read';
   setMode(mode);
   notify((doc?customName:'Генеративный дизайн')+' · '+total+' стр.')
  }catch(e){
   console.error(e);if(rev!==revision)return;
-  revision++;source=prior.source;split=prior.split;total=prior.total;page=prior.page;
+  revision++;source=prior.source;setSewing(prior.sewn);split=prior.split;total=prior.total;page=prior.page;
   doc?.close().catch(()=>{});store.forEach(v=>v.map?.dispose());store.clear();
   prior.store.forEach((v,k)=>{if(v.image)store.set(k,v)});busy=false;present();
   notify('Не удалось показать новый документ. Предыдущая книга сохранена.')
@@ -1624,7 +1646,7 @@ window.addEventListener('keydown',e=>{if($('movie').open||$('linkSheet').open||r
  else if(/^[1-7]$/.test(k)&&mode==='shot'){shade(+k-1);recordRoute()}
 });
 function init(){
- restorePaper();followHash();
+ setSewing(demoSewn);restorePaper();followHash();
  requestAnimationFrame(tick)
 }
 const theater=$('movie');

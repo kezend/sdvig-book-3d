@@ -143,7 +143,7 @@ header{top:7px}footer{bottom:8px}#modes,#progress{grid-column:auto;grid-row:auto
 #inspect button{font-size:13px}
 #inspect .white{margin-left:5px;min-height:39px}
 #inspect button:not(.white).on{background:#ffffff23;color:white}
-body[data-mode="spine"] #progress,body[data-mode="spine"] #gear{display:none}
+body[data-mode="spine"] #progress{display:none}
 body:not([data-mode="spine"]) #inspect,body:not([data-mode="shot"]) #lights button[data-detail]{display:none}
 body[data-mode="shot"] [data-detail] i{background-position:center;background-size:cover}
 #lights button[data-detail]{width:35px}#lights [data-detail] i{height:26px;width:29px;border-radius:6px}
@@ -264,6 +264,7 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <div id="panels">
 <section id="tweak" class="panel glass" hidden>
 <div class="row"><h2>Книга и свет</h2><button class="ico close" data-i="x" title="Закрыть"></button></div>
+<div class="tray" role="group" aria-label="Нить переплёта"><button data-sewing="1">С нитью</button><button data-sewing="0">Без нити</button></div>
 <div id="physical">
 <p>А4 · 210 × 297 мм · Белая сатиновая бумага</p>
 <label>Подъём краёв<output></output></label><input aria-label="Подъём краёв" id="open" type="range" value="0">
@@ -351,6 +352,6 @@ body[data-mode="shot"] [data-detail] i{background-position:center;background-siz
 <script id="photos" type="application/json">["art/still-0.jpg?v=d99af5a00d10", "art/still-1.jpg?v=d99af5a00d10", "art/still-2.jpg?v=d99af5a00d10", "art/still-3.jpg?v=d99af5a00d10", "art/still-4.jpg?v=d99af5a00d10", "art/still-5.jpg?v=d99af5a00d10", "art/still-6.jpg?v=d99af5a00d10"]</script>
 
 <script defer src="viewer/hands.js?v=8.0"></script>
-<script defer src="viewer/space.js?v=10.7"></script>
+<script defer src="viewer/space.js?v=10.8"></script>
 
 </body></html>

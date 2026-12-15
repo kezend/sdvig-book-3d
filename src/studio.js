@@ -46,7 +46,7 @@ export function studio(el,model,invalidate=()=>{}){
  key.shadow.camera.updateProjectionMatrix();
  key.shadow.bias=-.000043;key.shadow.normalBias=.00175;
  const softShadow=areaShadow(innerWidth<760);
- const stitchMap={value:stitchOcclusion(model)},trace={value:Array.from({length:21},()=>new T.Vector2())};
+ const stitches={value:1},stitchMap={value:stitchOcclusion(model)},trace={value:Array.from({length:21},()=>new T.Vector2())};
  const pileHeight={value:new T.Vector2(.14,.14)},closingAngle={value:0};
  const transmission={value:defaults.translucency/100},turnPhase={value:0};
  renderer.shadowMap.autoUpdate=false;
@@ -137,7 +137,7 @@ export function studio(el,model,invalidate=()=>{}){
   mat.onBeforeCompile=sh=>{
    Object.assign(sh.uniforms,lightingFX.uniforms,{air,closingAngle,windWeight:{value:slips?obj.userData.wind:1}});
    if(ground||receiving)sh.fragmentShader=sh.fragmentShader.replace('#include <shadowmap_pars_fragment>',softShadow);
-   Object.assign(sh.uniforms,{pileHeight,stitchMap,paperTrace:trace,opacityPaper:transmission,turnPhase,floorTex:surf,lightTex:flux,surfaceTex:{value:(ground||cloth)?fibre.linen:fibre.pulp}, flax:flaxAmount,flatRef:ref,layerRise:lift,caseMode:binding,raySlope:sun,brightness:gain,outerColor:backdrop,turnLight:travel});
+   Object.assign(sh.uniforms,{pileHeight,stitches,stitchMap,paperTrace:trace,opacityPaper:transmission,turnPhase,floorTex:surf,lightTex:flux,surfaceTex:{value:(ground||cloth)?fibre.linen:fibre.pulp}, flax:flaxAmount,flatRef:ref,layerRise:lift,caseMode:binding,raySlope:sun,brightness:gain,outerColor:backdrop,turnLight:travel});
    if(hasBack){sh.uniforms.reversePrint=mat.userData.back;sh.uniforms.reverseAmount=mat.userData.show}
    sh.vertexShader='varying vec3 worldSheet;varying float paperSpan;\n'+sh.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nworldSheet=(modelMatrix*vec4(transformed,1.)).xyz;paperSpan=abs(position.x);');
    if(!moving&&(paper||slips||obj.name==='Торец страницы')){
@@ -150,7 +150,7 @@ export function studio(el,model,invalidate=()=>{}){
     `)
    }
    sh.fragmentShader=[
-    studioLight,maskShader,paper?satin:'',
+    'uniform float stitches;',studioLight,maskShader,paper?satin:'',
     receiving?leafShadow:'',
     hasBack?'uniform sampler2D reversePrint; uniform float reverseAmount;':''
    ].join('\n')+'\n'+sh.fragmentShader;
@@ -204,7 +204,7 @@ export function studio(el,model,invalidate=()=>{}){
      ...(seam?[`
        // Eight gatherings are separated by recessed folds. The atlas follows
        // the actual sewing holes and the occlusion fades on the end caps.
-       float stitchAO=texture2D(stitchMap,vec2(worldSheet.y/2.8+.5,worldSheet.z/.18)).r;
+       float stitchAO=mix(1.,texture2D(stitchMap,vec2(worldSheet.y/2.8+.5,worldSheet.z/.18)).r,stitches);
        float depth=caseMode*(1.-smoothstep(-.997,-.966,worldSheet.x));
        float fold=(worldSheet.z-.031)/.01435;
        float groove=pow(.5+.5*cos(fold*6.283185),4.)*(1.-smoothstep(.3,.95,fwidth(fold)));
@@ -264,7 +264,13 @@ export function studio(el,model,invalidate=()=>{}){
  const ray=new T.Raycaster();
  let field=null,currentLight=looks[1],lastShut=0,wasLanding=false;
  el.appendChild(renderer.domElement);
+ const seams=[];
+ for(const root of [book.group,cut.group])root.traverse(o=>{if(['Нить','Волокна нити','Проколы'].includes(o.name))seams.push(o)});
  const api={
+  sewing(on){
+   stitches.value=+on;for(const o of seams)o.visible=on;
+   renderer.shadowMap.needsUpdate=true;invalidate()
+  },
   ready:i=>Promise.all([...materials,...(lighting[i]||lighting[1])]),
   mount(rows,images,reverse){
    field?.dispose();
@@ -369,7 +375,7 @@ export function studio(el,model,invalidate=()=>{}){
    let landing=null;
    if(field){
     field.group.visible=progress>0;
-    if(progress)landing=field.update(show,camera.aspect,clean?.96:fill,currentLight,gain.value)
+    if(progress)landing=field.update({...show,sewn:!!stitches.value},camera.aspect,clean?.96:fill,currentLight,gain.value)
    }
    book.land(drawBlock?landing:null);
    if(wasLanding)renderer.shadowMap.needsUpdate=true;
@@ -427,7 +433,7 @@ export function studio(el,model,invalidate=()=>{}){
    // A turn moves the sheet, never the camera in the studio.
    const lens=.81+.18*ease((show?.t||0)/7.9);
    const dist=blend(blend(d,36,pull),Math.max(lens,.49/camera.aspect),macro);
-   if(fuzz)fuzz.visible=dist/zoom<2.8;
+   if(fuzz)fuzz.visible=!!stitches.value&&dist/zoom<2.8;
    camera.up.set(-a*c,b*c,s);
    camera.position.set(a*s*dist,-b*s*dist,c*dist).add(target);
    camera.lookAt(target);

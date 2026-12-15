@@ -250,7 +250,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[],transmis
   const depth=abs(curl)<.0001?0:(1-cos(curl))/curl;
   center.add(joint.set(side*(width+.0006),0,-depth).applyQuaternion(rotation).multiplyScalar(scale))
  }
- let grid,pivots,ratio,coverage,order,sequence;
+ let grid,pivots,ratio,coverage,sequence;
  const rollTurns=new Float32Array(count).fill(NaN);
  const levels=new Float32Array(count);
  const stack=Array.from({length:count},(_,i)=>i);
@@ -286,7 +286,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[],transmis
   const desk=frame.desk,d=(desk?.level||0)*archive;
   sequence=desk?.sequence;
   const units=sequence?rows.length:count;
-  const threadSpines=sequence&&archive<.5;
+  const threadSpines=!!sequence;
   const browsing=ease((desk?.fan||0)+(desk?.ring||0));
   browseLight.value=browsing*d*pull;
   onTable.value=d*pull*(1-browsing);glass.value=(desk?.glass||0)*onTable.value;
@@ -297,9 +297,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[],transmis
     const center={...first,x:(first.x+last.x)*.5,span:row.length};
     return row.map(()=>center)
    });
-   // Lace the grid edge-to-edge without drawing a diagonal across the text.
-   order=grid.map((_,i)=>i).sort((a,b)=>grid[a].row-grid[b].row||
-     (grid[a].row%2?b-a:a-b))
+
   }
   lightDir.value.fromArray(light.loc).normalize();
   tint.value.set(light.key).lerp(edgeTint.set(light.edge),.11);
@@ -524,10 +522,16 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[],transmis
     if(reversed&&back!==idx)m.verso.value=frame.hd?.(back)||prints[back-1]
    }
    if(flip)sheet.rotateY(flip);
-   if(threadSpines&&wing<=0){
+   if(frame.sewn&&threadSpines&&wing<=0){
     // A single stitch per hinge avoids a tight loop between two nearly
     // coincident control points when the wave becomes a helix.
-    hook.set(0,-looseHeight/2+.009,0).applyQuaternion(sheet.quaternion).multiplyScalar(sheet.scale.x).add(sheet.position);
+    const foot=-looseHeight/2+.009;
+    // A standalone front or back sheet is centred on its print. Sample
+    // the same arc as the vertex shader to find its actual inside edge.
+    const edge=wing?0:n===0?-1:1,k=m.curl.value+m.twist.value*foot;
+    const dx=abs(k)<.0001?edge:sin(k*edge)/k;
+    const dz=abs(k)<.0001?0:(1-cos(k*edge))/k;
+    hook.set(dx,foot,dz).multiply(sheet.scale).applyQuaternion(sheet.quaternion).add(sheet.position);
     thread.points[n].set(0,-.55+1.1*u,.108).lerp(hook,pull)
    }
    // All motion above describes the spine. Offset the two halves only
@@ -546,21 +550,7 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[],transmis
     const incoming={sheet,side,reversed,progress:expanded,matrix:sheet.matrixWorld,curl:m.curl.value,twist:m.twist.value};
     proof=proof?[proof,incoming]:incoming
    }
-   // Thread the bottom edge of each leaf. In the archive the thread
-   // reverses direction on alternate rows and lies in the negative space.
-   if(threadSpines)continue;
-   hook.set(0,-looseHeight/2+.012,0).applyQuaternion(sheet.quaternion).multiplyScalar(sheet.scale.x).add(sheet.position);
-   const knot=thread.points[i];
-   knot.set(0,-.55+1.1*u,.108);
-   if(archive){
-    const c=grid[order[i]],prev=grid[order[i-1]],next=grid[order[i+1]];
-    const dir=c.row%2?-1:1;
-    const tip=prev?.row!==c.row?-1:next?.row!==c.row?1:0;
-    const x=c.x+dir*tip*c.scale*1.34;
-    const drift=.35*sin(t*.71+x*.22+c.row*.63);
-    hook.lerp(placed.set(x,c.y-1.76*c.scale+drift*.21,drift-x*x*.008),archive)
-   }
-   knot.lerp(hook,ease(expanded))
+
   }
   // The desk and bound book have their own shadows.
   const strength=(.36*wave+.44*tunnel+.57*browseLight.value)*ease((expanded-.44)/.43);
@@ -590,10 +580,9 @@ export function scatter(rows,images,{uniforms={},fibres=null,reverse=[],transmis
     }
    }
   }
-  // When indexing changes from folio order to a serpentine grid, withdraw
-  // the thread before re-lacing. Otherwise it cuts diagonally across print.
+  // Draw only a confirmed seam after the moving folds line up.
   const laced=ease((max(archive,tunnel,wave)-.81)/.19);
-  thread.update((.019*wave+.015*tunnel+.017*archive)*ease((expanded-.8)/.18)*(1-d)*laced,threadSpines?units:count)
+  thread.update((frame.sewn?1:0)*(.019*wave+.015*tunnel+.017*archive)*ease((expanded-.8)/.18)*(1-d)*laced,threadSpines?units:0)
   return proof
  }
  function pick(ray){
