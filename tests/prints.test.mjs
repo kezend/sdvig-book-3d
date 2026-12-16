@@ -6,7 +6,7 @@ import {planRows} from '../src/routes.mjs';
 
 test('the cover and 62 complete spreads use a single revision at both resolutions',()=>{
  const read=path=>readFileSync(new URL('../'+path,import.meta.url));
- const html=read('index.html').toString();
+ const html=read('classic.html').toString();
  const paths=JSON.parse(html.match(/<script id="prints" type="application\/json">(.*?)<\/script>/)[1]);
  const order=planRows(125);
  assert.deepEqual(order[0],[1]);
@@ -28,7 +28,7 @@ test('the cover and 62 complete spreads use a single revision at both resolution
 
 test('seven studio renders, their previews, sharing image and movie reference one gallery edition',()=>{
  const read=path=>readFileSync(new URL('../'+path.split('?')[0],import.meta.url));
- const html=read('index.html').toString();
+ const html=read('classic.html').toString();
  const photos=JSON.parse(html.match(/<script id="photos" type="application\/json">(.*?)<\/script>/)[1]);
  assert.equal(photos.length,7);
  const query=photos[0].slice(photos[0].indexOf('?'));

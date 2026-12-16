@@ -51,7 +51,7 @@ test('flight and book use the same caliper and trim, measured along the gutter a
 });
 
 test('initial controls and reset use a single set of paper settings',()=>{
- const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ const html=readFileSync(new URL('../classic.html',import.meta.url),'utf8');
  for(const [key,value] of Object.entries(defaults)){
   const input=html.match(new RegExp('<input[^>]*id="'+key+'"[^>]*>'))?.[0];
   assert.ok(input?.includes('value="'+value+'"'),key)

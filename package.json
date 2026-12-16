@@ -5,6 +5,7 @@
   "description": "Сдвиг — интерактивная 3D-книга о генеративном дизайне",
   "scripts": {
     "build": "esbuild src/space.js --bundle --format=iife --minify --target=es2020 --outfile=viewer/space.js",
+    "sync:edition": "node tools/sync-edition.mjs",
     "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
